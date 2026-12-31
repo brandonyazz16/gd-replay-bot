@@ -1,4 +1,5 @@
 #include "bot.hpp"
+#include "player_state.hpp"
 
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -10,6 +11,12 @@ using namespace geode::prelude;
 
 Bot g;
 
+// The practice fix: exactly how both players were at each checkpoint.
+struct BothPlayers {
+    PlayerState first, second;
+};
+static std::unordered_map<CheckpointObject*, BothPlayers> s_saved;
+
 void Bot::readSettings() {
     auto mod = Mod::get();
     tps = mod->getSettingValue<double>("tps");
@@ -17,6 +24,7 @@ void Bot::readSettings() {
     targetFps = mod->getSettingValue<int64_t>("target-fps");
     audioSpeed = mod->getSettingValue<bool>("audio-speed");
     blockInputs = mod->getSettingValue<bool>("block-inputs");
+    practiceFix = mod->getSettingValue<bool>("practice-fix");
     lockDelta = mod->getSettingValue<bool>("lock-delta");
     realTime = mod->getSettingValue<bool>("real-time");
     dynamicUpr = mod->getSettingValue<bool>("dynamic-upr");
@@ -141,12 +149,34 @@ class $modify(GJBaseGameLayer) {
 
     bool canBeActivatedByPlayer(PlayerObject* player, EffectGameObject* object) {
         if (!trajectory::running()) return GJBaseGameLayer::canBeActivatedByPlayer(player, object);
-        trajectory::stopHere();
-        return false;
+        return trajectory::touch(this, player, object);
     }
 
-    void playerTouchedRing(PlayerObject* player, RingObject* object) {
-        if (!trajectory::running()) GJBaseGameLayer::playerTouchedRing(player, object);
+    // The game flips both players in dual mode, and the other one is real.
+    void flipGravity(PlayerObject* player, bool flip, bool noEffects) {
+        if (trajectory::running()) player->flipGravity(flip, true);
+        else GJBaseGameLayer::flipGravity(player, flip, noEffects);
+    }
+
+    void teleportPlayer(TeleportPortalObject* object, PlayerObject* player) {
+        if (trajectory::running()) trajectory::teleport(this, object, player);
+        else GJBaseGameLayer::teleportPlayer(object, player);
+    }
+
+    void playerWillSwitchMode(PlayerObject* player, GameObject* object) {
+        if (!trajectory::running()) GJBaseGameLayer::playerWillSwitchMode(player, object);
+    }
+
+    void toggleDualMode(GameObject* object, bool dual, PlayerObject* player, bool noEffects) {
+        if (!trajectory::running()) GJBaseGameLayer::toggleDualMode(object, dual, player, noEffects);
+    }
+
+    void spawnGroup(int group, bool ordered, double delay, gd::vector<int> const& remap, int trigger, int control) {
+        if (!trajectory::running()) GJBaseGameLayer::spawnGroup(group, ordered, delay, remap, trigger, control);
+    }
+
+    void toggleGroupTriggered(int group, bool on, gd::vector<int> const& remap, int trigger, int control) {
+        if (!trajectory::running()) GJBaseGameLayer::toggleGroupTriggered(group, on, remap, trigger, control);
     }
 
     void playerTouchedTrigger(PlayerObject* player, EffectGameObject* object) {
@@ -182,6 +212,26 @@ class $modify(PlayLayer) {
             g.assisted = true;
             trajectory::draw(this);
         }
+        else trajectory::hideLine();
+    }
+
+    void playGravityEffect(bool flip) {
+        if (!trajectory::running()) PlayLayer::playGravityEffect(flip);
+    }
+
+    // After a practice fix outside of recording: the checkpoint may hold a button nobody is holding.
+    void letGoOfOldButtons() {
+        for (int button = 1; button <= 3; ++button) {
+            for (bool second : { false, true }) {
+                if (second && !m_levelSettings->m_twoPlayerMode) continue;
+                auto player = second ? m_player2 : m_player1;
+                bool wanted = brain_finger(g.brain, button, second);
+                if (player->m_holdingButtons[button] == wanted) continue;
+                g.pressing = true;
+                this->handleButton(wanted, button, !second);
+                g.pressing = false;
+            }
+        }
     }
 
     // The game already knows how to draw hitboxes and their trail. It only needs to be told yes.
@@ -195,6 +245,15 @@ class $modify(PlayLayer) {
         if (render::active()) render::finish(); // it died, so the video is over
         g.loaded = nullptr;
         PlayLayer::resetLevel();
+
+        if (g.practiceFix && g.loaded) {
+            if (auto saved = s_saved.find(g.loaded); saved != s_saved.end()) {
+                saved->second.first.putInto(m_player1);
+                saved->second.second.putInto(m_player2);
+                if (g.mode() == Off) letGoOfOldButtons();
+            }
+        }
+        if (!g.loaded) s_saved.clear();
 
         uint64_t seed = 0;
         if (g.loaded && brain_load_checkpoint(g.brain, reinterpret_cast<uint64_t>(g.loaded), &seed)) {
@@ -221,6 +280,7 @@ class $modify(PlayLayer) {
     CheckpointObject* createCheckpoint() {
         auto checkpoint = PlayLayer::createCheckpoint();
         if (checkpoint) {
+            s_saved.insert_or_assign(checkpoint, BothPlayers { PlayerState(m_player1), PlayerState(m_player2) });
             brain_place_checkpoint(g.brain, reinterpret_cast<uint64_t>(checkpoint), GameToolbox::getfast_srand());
         }
         return checkpoint;
@@ -267,6 +327,7 @@ class $modify(PlayLayer) {
     void onQuit() {
         if (render::active()) render::finish();
         trajectory::clear();
+        s_saved.clear();
         brain_set_mode(g.brain, Off);
         g.stepper = false;
         PlayLayer::onQuit();

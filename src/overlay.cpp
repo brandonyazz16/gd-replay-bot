@@ -172,6 +172,7 @@ class Overlay : public Popup {
         button("Folder", { LEFT + 245, y }, [] { file::openFolder(Mod::get()->getConfigDir()); });
         nextRow();
         toggle("Block Inputs During Playback", "block-inputs");
+        toggle("Practice Fix", "practice-fix");
     }
 
     void buildAssist() {

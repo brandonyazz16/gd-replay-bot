@@ -180,6 +180,10 @@ impl Bot {
         }
     }
 
+    pub fn finger(&self, button: u8, player2: bool) -> bool {
+        slot(button, player2).is_some_and(|slot| self.fingers[slot])
+    }
+
     pub fn place_checkpoint(&mut self, id: u64, seed: u64) {
         self.checkpoints.insert(id, (self.step, seed));
     }

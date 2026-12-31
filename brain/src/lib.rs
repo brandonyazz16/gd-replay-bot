@@ -121,6 +121,12 @@ pub extern "C" fn brain_fingers(b: &mut Brain, button: i32, player2: bool, down:
     b.bot.fingers_only(button as u8, player2, down);
 }
 
+/// Is the player really holding this button?
+#[no_mangle]
+pub extern "C" fn brain_finger(b: &Brain, button: i32, player2: bool) -> bool {
+    b.bot.finger(button as u8, player2)
+}
+
 #[no_mangle]
 pub extern "C" fn brain_place_checkpoint(b: &mut Brain, id: u64, seed: u64) {
     b.bot.place_checkpoint(id, seed);

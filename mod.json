@@ -5,7 +5,7 @@
 	},
 	"id": "brandonyazz16.gd-replay-bot",
 	"name": "GD Replay Bot",
-	"version": "v0.3.0",
+	"version": "v0.4.0",
 	"developer": "brandonyazz16",
 	"description": "Record, play back and render levels.",
 	"settings": {
@@ -38,6 +38,12 @@
 		"block-inputs": {
 			"type": "bool",
 			"name": "Block Inputs During Playback",
+			"default": true
+		},
+		"practice-fix": {
+			"type": "bool",
+			"name": "Practice Fix",
+			"description": "Respawns with exactly the physics you had at the checkpoint.",
 			"default": true
 		},
 		"title-updater": {
@@ -76,7 +82,7 @@
 		"trajectory": {
 			"type": "bool",
 			"name": "Trajectory",
-			"description": "Shows where you go if you hold (green) or let go (red). The line ends at orbs, pads and portals.",
+			"description": "Shows where you go if you hold (green) or let go (red). Goes through orbs, pads and portals.",
 			"default": false
 		},
 		"trajectory-steps": {

@@ -8,7 +8,7 @@ struct Bot {
 
     // Settings, copied here so nothing has to be looked up during a run.
     double tps = 240, speed = 1, targetFps = 240;
-    bool audioSpeed = true, blockInputs = true;
+    bool audioSpeed = true, blockInputs = true, practiceFix = true;
     bool lockDelta = true, realTime = false, dynamicUpr = true;
     bool trajectory = false, hitboxes = false, hitboxTrail = false;
     int trajectorySteps = 240, trailLength = 240;
@@ -63,7 +63,11 @@ namespace trajectory {
     bool running();         // the pretend player is moving right now
     void draw(PlayLayer* layer);
     void clear();           // the level is closing
-    void stopHere();        // the pretend player hit something that ends the line
+    void hideLine();
+    void stopHere();        // the pretend player died
+    bool touch(GJBaseGameLayer* layer, PlayerObject* player, EffectGameObject* object);
+    void teleport(GJBaseGameLayer* layer, TeleportPortalObject* from, PlayerObject* player);
+    void used(GameObject* object);
     bool isPretend(PlayerObject* player);
     void sawDeltas(float move, float collide);
 }
