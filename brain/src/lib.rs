@@ -121,6 +121,12 @@ pub extern "C" fn brain_fingers(b: &mut Brain, button: i32, player2: bool, down:
     b.bot.set_finger(button as u8, player2, down);
 }
 
+/// Does the macro being recorded have this button down?
+#[no_mangle]
+pub extern "C" fn brain_held(b: &Brain, button: i32, player2: bool) -> bool {
+    b.bot.held(button as u8, player2)
+}
+
 /// Is the player really holding this button?
 #[no_mangle]
 pub extern "C" fn brain_finger(b: &Brain, button: i32, player2: bool) -> bool {

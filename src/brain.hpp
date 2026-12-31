@@ -52,6 +52,7 @@ extern "C" {
     bool brain_next_press(Brain*, Press*);
     void brain_pressed(Brain*, uint32_t step, int32_t button, bool player2, bool down);
     void brain_fingers(Brain*, int32_t button, bool player2, bool down);
+    bool brain_held(Brain const*, int32_t button, bool player2);
     bool brain_finger(Brain const*, int32_t button, bool player2);
     void brain_place_checkpoint(Brain*, uint64_t id, uint64_t seed);
     void brain_forget_checkpoints(Brain*);

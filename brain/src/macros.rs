@@ -195,6 +195,10 @@ impl Bot {
         }
     }
 
+    pub fn held(&self, button: u8, player2: bool) -> bool {
+        slot(button, player2).is_some_and(|slot| self.held[slot])
+    }
+
     pub fn finger(&self, button: u8, player2: bool) -> bool {
         slot(button, player2).is_some_and(|slot| self.fingers[slot])
     }
