@@ -14,6 +14,7 @@ struct Bot {
     int trajectorySteps = 240, trailLength = 240;
 
     bool stepper = false;
+    bool menuOpen = false; // the overlay is open: the level stands still
     bool speedOn = true;
 
     // The step being run right now.
@@ -69,4 +70,4 @@ namespace render {
     int fps();
 }
 
-void openMenu();
+void toggleOverlay();

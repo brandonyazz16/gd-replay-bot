@@ -84,7 +84,17 @@ namespace render {
             actions::renders() / fmt::format("{} {}.mp4", safeName(levelName), std::time(nullptr))
         ).string();
         auto ffmpeg = mod->getSettingValue<std::string>("ffmpeg");
-        auto options = mod->getSettingValue<std::string>("render-options");
+        // All three run on the graphics card (NVENC).
+        auto codec = mod->getSettingValue<std::string>("render-codec");
+        if (codec == "H.264" && s_width > 4096) {
+            return Notification::create("H.264 can't be that big. Use HEVC or AV1", NotificationIcon::Error)->show();
+        }
+        auto options = fmt::format(
+            "-c:v {} -preset p5 -tune hq -rc vbr -cq {} -b:v 0 {}",
+            codec == "AV1" ? "av1_nvenc" : codec == "HEVC" ? "hevc_nvenc -tag:v hvc1" : "h264_nvenc",
+            mod->getSettingValue<int64_t>("render-quality"),
+            mod->getSettingValue<std::string>("render-extra")
+        );
         VideoSettings settings {
             Text(ffmpeg), Text(s_output), Text(options), Text(song),
             layer->m_levelSettings->m_songOffset, 1.0,
@@ -112,7 +122,7 @@ namespace render {
         deletePicture();
         g.updateAudio();
         Notification::create(
-            ok ? "Video saved" : "ffmpeg failed. Check the video options",
+            ok ? "Video saved" : "ffmpeg failed. The reason is in the .log file next to the video",
             ok ? NotificationIcon::Success : NotificationIcon::Error
         )->show();
     }

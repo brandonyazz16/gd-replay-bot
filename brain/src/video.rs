@@ -24,6 +24,11 @@ pub struct Video {
     thread: Option<JoinHandle<bool>>,
 }
 
+/// Where ffmpeg's complaints go. Deleted if there were none.
+fn log_file(s: &Settings) -> String {
+    format!("{}.log", s.output)
+}
+
 fn start_ffmpeg(s: &Settings) -> std::io::Result<Child> {
     let mut c = Command::new(&s.ffmpeg);
     c.args(["-y", "-hide_banner", "-loglevel", "error"])
@@ -43,7 +48,7 @@ fn start_ffmpeg(s: &Settings) -> std::io::Result<Child> {
         .args(["-pix_fmt", "yuv420p", &s.output])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(std::fs::File::create(log_file(s)).map_or_else(|_| Stdio::null(), Stdio::from));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -57,6 +62,7 @@ impl Video {
         let mut ffmpeg = start_ffmpeg(s).ok()?;
         let mut pipe = ffmpeg.stdin.take()?;
         // A few frames of room: the game waits when ffmpeg is the slow one.
+        let log = log_file(s);
         let (sender, frames) = sync_channel::<Vec<u8>>(4);
         let thread = std::thread::spawn(move || {
             for frame in frames {
@@ -65,7 +71,11 @@ impl Video {
                 }
             }
             drop(pipe);
-            ffmpeg.wait().is_ok_and(|status| status.success())
+            let ok = ffmpeg.wait().is_ok_and(|status| status.success());
+            if ok {
+                let _ = std::fs::remove_file(log);
+            }
+            ok
         });
         Some(Video { sender: Some(sender), thread: Some(thread) })
     }

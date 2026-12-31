@@ -33,7 +33,7 @@ void Bot::updateAudio() {
     if (!engine->m_system || engine->m_system->getMasterChannelGroup(&everything) != FMOD_OK) return;
     bool playing = PlayLayer::get() != nullptr;
     everything->setPitch(playing && audioSpeed ? static_cast<float>(currentSpeed()) : 1.f);
-    everything->setPaused(playing && stepper);
+    everything->setPaused(playing && (stepper || menuOpen));
     everything->setMute(render::active());
 }
 
@@ -49,9 +49,13 @@ class $modify(CCScheduler) {
 class $modify(GJBaseGameLayer) {
     void update(float dt) {
         auto layer = PlayLayer::get();
-        if (!layer || static_cast<GJBaseGameLayer*>(layer) != this || g.idle()) {
-            return GJBaseGameLayer::update(dt);
+        if (!layer || static_cast<GJBaseGameLayer*>(layer) != this) return GJBaseGameLayer::update(dt);
+        if (g.menuOpen) {
+            // Forget presses, but not releases, or a button could get stuck down.
+            std::erase_if(m_queuedButtons, [](PlayerButtonCommand const& c) { return c.m_isPush; });
+            return;
         }
+        if (g.idle()) return GJBaseGameLayer::update(dt);
         // The game skips a moment after unpausing.
         if (m_resumeTimer > 0) {
             --m_resumeTimer;
@@ -354,7 +358,7 @@ $on_mod(Loaded) {
         g.updateAudio();
     });
 
-    onKey("key-menu", false, [] { openMenu(); });
+    onKey("key-overlay", false, [] { toggleOverlay(); });
     onKey("key-stepper", false, [] {
         if (!PlayLayer::get()) return;
         g.stepper = !g.stepper;

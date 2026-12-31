@@ -23,9 +23,30 @@ fn renders_a_video_with_sound() {
         assert!(video.frame(&vec![n * 4; 320 * 180 * 3]));
     }
     assert!(video.finish());
+    assert!(!std::path::Path::new(&format!("{output}.log")).exists());
     let probe = Command::new("ffprobe")
         .args(["-v", "error", "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames", "-of", "csv=p=0", &output])
         .output().unwrap();
     let text = String::from_utf8_lossy(&probe.stdout).into_owned();
     assert!(text.contains("video,60") && text.contains("audio,"), "{text}");
+}
+
+/// ffmpeg says no (here: a codec that doesn't exist). It must fail cleanly and leave the reason.
+#[test]
+fn a_failed_render_explains_itself() {
+    if Command::new("ffmpeg").arg("-version").output().is_err() {
+        return;
+    }
+    let output = std::env::temp_dir().join("brain_fail.mp4").display().to_string();
+    let video = Video::start(&Settings {
+        ffmpeg: "ffmpeg".into(), output: output.clone(), options: "-c:v nonsense".into(),
+        song: String::new(), song_start: 0.0, volume: 1.0, width: 320, height: 180, fps: 60,
+    }).unwrap();
+    for _ in 0..200 {
+        if !video.frame(&vec![0; 320 * 180 * 3]) {
+            break;
+        }
+    }
+    assert!(!video.finish());
+    assert!(std::fs::read_to_string(format!("{output}.log")).unwrap().contains("nonsense"));
 }
