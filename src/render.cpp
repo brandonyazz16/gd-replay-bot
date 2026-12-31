@@ -77,7 +77,7 @@ namespace render {
         auto level = layer->m_level;
         std::string song = level->getAudioFileName();
         if (level->m_songID == 0) song = CCFileUtils::get()->fullPathForFilename(song.c_str(), false);
-        if (!asp::fs::exists(song)) song.clear();
+        if (!asp::fs::PathView(song).exists()) song.clear();
 
         std::string levelName = level->m_levelName;
         s_output = (
