@@ -68,6 +68,17 @@ pub struct Drift {
     pub step: u32,
 }
 
+/// Which buttons are still down once all of these have been played.
+fn held_after(inputs: &[Input]) -> Held {
+    let mut held = [false; 6];
+    for input in inputs {
+        if let Some(slot) = slot(input.button, input.player2) {
+            held[slot] = input.down;
+        }
+    }
+    held
+}
+
 /// Practice mode: everything needed to carry on from a checkpoint.
 struct Checkpoint {
     step: u32,
@@ -162,6 +173,15 @@ impl Bot {
         self.drift = Drift::default();
     }
 
+    /// Takes over from playback: keeps the macro up to this step and records from here on.
+    pub fn record_from_here(&mut self) {
+        self.mode = Mode::Record;
+        self.data.inputs.truncate(self.next);
+        self.path.truncate(self.step as usize);
+        self.data.steps = self.step;
+        self.held = held_after(&self.data.inputs);
+    }
+
     /// The next input due on the current step, if there is one. Call until it returns None.
     pub fn due(&mut self) -> Option<Input> {
         if self.mode != Mode::Play {
@@ -225,12 +245,7 @@ impl Bot {
             self.data.inputs.clone_from(inputs);
             self.path.clone_from(path);
             self.data.steps = c.step;
-            self.held = [false; 6];
-            for input in &self.data.inputs {
-                if let Some(slot) = slot(input.button, input.player2) {
-                    self.held[slot] = input.down;
-                }
-            }
+            self.held = held_after(&self.data.inputs);
         }
         self.step = c.step;
         self.next = self.data.inputs.partition_point(|i| i.step <= c.step);
@@ -381,6 +396,27 @@ mod tests {
         assert_eq!(bot.data.inputs, before);
         bot.load_checkpoint(2);
         assert_eq!(bot.data.inputs.len(), before.len() + 1);
+    }
+
+    #[test]
+    fn recording_can_take_over_from_playback() {
+        let mut bot = recording();
+        for (step, down) in [(10, true), (20, false), (30, true), (40, false)] {
+            bot.step = step;
+            bot.pressed(step, 1, false, down);
+        }
+        bot.mode = Mode::Play;
+        bot.restart();
+        for step in 1..=35 {
+            bot.step = step;
+            while bot.due().is_some() {}
+        }
+        bot.record_from_here();
+        assert_eq!(bot.data.inputs.len(), 3);
+        assert!(bot.held(1, false)); // the macro was holding, and still is
+        bot.pressed(37, 1, false, false);
+        let steps: Vec<_> = bot.data.inputs.iter().map(|i| i.step).collect();
+        assert_eq!(steps, [10, 20, 30, 37]);
     }
 
     #[test]

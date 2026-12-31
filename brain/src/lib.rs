@@ -74,6 +74,11 @@ pub extern "C" fn brain_mode(b: &Brain) -> u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn brain_record_from_here(b: &mut Brain) {
+    b.bot.record_from_here();
+}
+
+#[no_mangle]
 pub extern "C" fn brain_restart(b: &mut Brain) {
     b.bot.restart();
     b.clock.reset();

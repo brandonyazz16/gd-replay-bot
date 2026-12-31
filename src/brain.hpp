@@ -43,6 +43,7 @@ extern "C" {
 
     void brain_set_mode(Brain*, uint8_t);
     uint8_t brain_mode(Brain const*);
+    void brain_record_from_here(Brain*);
     void brain_restart(Brain*);
     uint32_t brain_step(Brain const*);
     void brain_begin_step(Brain*);

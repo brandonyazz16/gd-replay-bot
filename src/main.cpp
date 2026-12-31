@@ -480,9 +480,23 @@ namespace actions {
         }
         brain_set_mode(g.brain, mode);
         g.updateAudio();
+        // Start over means from the start: with checkpoints left, the game would respawn at the last
+        // one and skip everything before it.
+        layer->removeAllCheckpoints();
         // From the pause menu, its own restart button also closes the menu.
         if (auto pause = CCScene::get()->getChildByType<PauseLayer>(0)) pause->onRestartFull(nullptr);
         else layer->resetLevelFromStart();
+    }
+
+    void recordFromHere() {
+        if (!PlayLayer::get() || g.mode() != Play || render::active()) {
+            return say("Press Play first. You can take over anywhere", NotificationIcon::Info);
+        }
+        g.unsaved = true;
+        backUp(); // the part after this is about to be replaced
+        brain_record_from_here(g.brain);
+        g.unsaved = true;
+        say("Recording from here", NotificationIcon::Success);
     }
 
     void stop() {

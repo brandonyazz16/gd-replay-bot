@@ -39,7 +39,7 @@ struct Bot {
     Mode mode() const { return static_cast<Mode>(brain_mode(brain)); }
     // The speedhack covers the whole game, menus included. Videos are always normal speed.
     double currentSpeed() const { return speedOn && !rendering ? speed : 1.0; }
-    double currentTps() const { return mode() == Play ? brain_macro_tps(brain) : tps; }
+    double currentTps() const { return mode() != Off ? brain_macro_tps(brain) : tps; }
     // Nothing to do: the game runs its own physics updates, untouched.
     bool idle() const {
         return mode() == Off && !stepper && tps == 240 && !lockDelta;
@@ -59,6 +59,7 @@ extern Bot g;
 namespace actions {
     void start(Mode mode);
     void stop();
+    void recordFromHere();  // take over from playback
     void save(std::string const& name);
     void load(std::string const& name);
     std::string backUp();   // saves unsaved clicks under a new name, and returns it

@@ -147,7 +147,7 @@ class Overlay : public Popup {
         button("Record", { LEFT + 35, y }, [this] { onClose(nullptr); actions::start(Record); });
         button("Play", { LEFT + 145, y }, [this] { onClose(nullptr); actions::start(Play); });
         button("Stop", { LEFT + 245, y }, [this] { actions::stop(); refresh(); });
-        nextRow();
+        button("Record From Here", { (LEFT + RIGHT) / 2, nextRow() }, [this] { onClose(nullptr); actions::recordFromHere(); });
 
         y = nextRow();
         m_name = TextInput::create(CCSize { 210, 22 }, "Macro name", "chatFont.fnt");
