@@ -165,6 +165,11 @@ class $modify(GJBaseGameLayer) {
             }
         }
         GJBaseGameLayer::processQueuedButtons(dt, clearInputQueue);
+        // The game may keep a click for a later step. By the last step of a frame, none may be left.
+        if (g.inStep && !g.skipVisuals && !m_queuedButtons.empty()) {
+            auto left = std::exchange(m_queuedButtons, {});
+            for (auto const& c : left) this->handleButton(c.m_isPush, static_cast<int>(c.m_button), !c.m_isPlayer2);
+        }
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
