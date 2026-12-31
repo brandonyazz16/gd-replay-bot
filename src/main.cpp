@@ -1,0 +1,347 @@
+#include "bot.hpp"
+
+#include <Geode/modify/CCScheduler.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+#include <chrono>
+#include <random>
+
+using namespace geode::prelude;
+
+Bot g;
+
+void Bot::readSettings() {
+    auto mod = Mod::get();
+    tps = mod->getSettingValue<double>("tps");
+    speed = mod->getSettingValue<double>("speed");
+    targetFps = mod->getSettingValue<int64_t>("target-fps");
+    audioSpeed = mod->getSettingValue<bool>("audio-speed");
+    blockInputs = mod->getSettingValue<bool>("block-inputs");
+    lockDelta = mod->getSettingValue<bool>("lock-delta");
+    realTime = mod->getSettingValue<bool>("real-time");
+    dynamicUpr = mod->getSettingValue<bool>("dynamic-upr");
+    trajectory = mod->getSettingValue<bool>("trajectory");
+    trajectorySteps = mod->getSettingValue<int64_t>("trajectory-steps");
+    hitboxes = mod->getSettingValue<bool>("hitboxes");
+    hitboxTrail = mod->getSettingValue<bool>("hitbox-trail");
+    trailLength = mod->getSettingValue<int64_t>("hitbox-trail-length");
+    updateAudio();
+}
+
+void Bot::updateAudio() {
+    auto engine = FMODAudioEngine::sharedEngine();
+    FMOD::ChannelGroup* everything = nullptr;
+    if (!engine->m_system || engine->m_system->getMasterChannelGroup(&everything) != FMOD_OK) return;
+    bool playing = PlayLayer::get() != nullptr;
+    everything->setPitch(playing && audioSpeed ? static_cast<float>(currentSpeed()) : 1.f);
+    everything->setPaused(playing && stepper);
+    everything->setMute(render::active());
+}
+
+// ---------- the updater ----------
+
+class $modify(CCScheduler) {
+    void update(float dt) {
+        g.frameTime = dt;
+        CCScheduler::update(dt);
+    }
+};
+
+class $modify(GJBaseGameLayer) {
+    void update(float dt) {
+        auto layer = PlayLayer::get();
+        if (!layer || static_cast<GJBaseGameLayer*>(layer) != this || g.idle()) {
+            return GJBaseGameLayer::update(dt);
+        }
+        // The game skips a moment after unpausing.
+        if (m_resumeTimer > 0) {
+            --m_resumeTimer;
+            return;
+        }
+        // Without Lock Delta the game keeps its own uneven updates. Macros can't work like that.
+        if (!g.lockDelta && g.mode() == Off && !g.stepper && g.tps == 240) {
+            g.assisted = true;
+            return GJBaseGameLayer::update(dt * g.currentSpeed());
+        }
+        g.assisted = true;
+
+        // Time warp triggers: slow motion makes steps shorter, fast motion runs more of them.
+        double warp = g.frameTime > 0 ? dt / g.frameTime : 1.0;
+        double tps = g.currentTps();
+        ClockSettings clock { tps, g.targetFps, g.realTime, g.dynamicUpr, g.stepper };
+        uint32_t steps = render::active()
+            ? brain_video_steps(g.brain, tps * std::max(warp, 1.0), render::fps())
+            : brain_steps(g.brain, &clock, g.frameTime, g.currentSpeed() * std::max(warp, 1.0));
+
+        auto began = std::chrono::steady_clock::now();
+        uint32_t ran = 0;
+        for (uint32_t i = 0; i < steps; ++i) {
+            brain_begin_step(g.brain);
+            g.stepDelta = std::min(m_gameState.m_timeWarp, 1.f) / tps;
+            g.skipVisuals = i + 1 < steps;
+            g.stepRan = false;
+            g.inStep = true;
+            GJBaseGameLayer::update(static_cast<float>(g.stepDelta));
+            g.inStep = false;
+            if (!g.stepRan) {
+                brain_undo_step(g.brain);
+                break;
+            }
+            if (!m_player1->m_isDead) brain_end_step(g.brain);
+            ++ran;
+        }
+        g.skipVisuals = false;
+        std::chrono::duration<double> took = std::chrono::steady_clock::now() - began;
+        brain_measured(g.brain, ran, took.count());
+
+        if (render::active()) render::frame(layer);
+    }
+
+    // One update is exactly one step: the game asks here how much time to move.
+    double getModifiedDelta(float dt) {
+        return g.inStep ? g.stepDelta : GJBaseGameLayer::getModifiedDelta(dt);
+    }
+
+    // Recording and playback meet at the same spot in the step, so they can't be off by one.
+    void processQueuedButtons(float dt, bool clearInputQueue) {
+        if (g.inStep && !g.stepRan) {
+            g.stepRan = true;
+            Press press;
+            while (brain_next_press(g.brain, &press)) {
+                g.pressing = true;
+                GJBaseGameLayer::handleButton(press.down, press.button, !press.player2);
+                g.pressing = false;
+            }
+        }
+        GJBaseGameLayer::processQueuedButtons(dt, clearInputQueue);
+    }
+
+    void handleButton(bool down, int button, bool isPlayer1) {
+        if (!g.pressing && PlayLayer::get()) {
+            if (g.mode() == Record && !m_player1->m_isDead) {
+                auto step = brain_step(g.brain) + (g.inStep ? 0 : 1);
+                brain_pressed(g.brain, step, button, !isPlayer1, down);
+            }
+            else {
+                brain_fingers(g.brain, button, !isPlayer1, down);
+                if (g.mode() == Play && g.blockInputs) return;
+            }
+        }
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+    }
+
+    // ---------- the pretend player must not touch the real level ----------
+
+    int checkCollisions(PlayerObject* player, float dt, bool ignoreDamage) {
+        if (!trajectory::running()) trajectory::sawDeltas(0, dt);
+        return GJBaseGameLayer::checkCollisions(player, dt, ignoreDamage);
+    }
+
+    bool canBeActivatedByPlayer(PlayerObject* player, EffectGameObject* object) {
+        if (!trajectory::running()) return GJBaseGameLayer::canBeActivatedByPlayer(player, object);
+        trajectory::stopHere();
+        return false;
+    }
+
+    void playerTouchedRing(PlayerObject* player, RingObject* object) {
+        if (!trajectory::running()) GJBaseGameLayer::playerTouchedRing(player, object);
+    }
+
+    void playerTouchedTrigger(PlayerObject* player, EffectGameObject* object) {
+        if (!trajectory::running()) GJBaseGameLayer::playerTouchedTrigger(player, object);
+    }
+
+    void destroyObject(GameObject* object) {
+        if (!trajectory::running()) GJBaseGameLayer::destroyObject(object);
+    }
+
+    void gameEventTriggered(GJGameEvent event, int material, int playerID) {
+        if (!trajectory::running()) GJBaseGameLayer::gameEventTriggered(event, material, playerID);
+    }
+
+    int getHitboxTrailMax() {
+        return g.hitboxTrail ? g.trailLength : GJBaseGameLayer::getHitboxTrailMax();
+    }
+};
+
+class $modify(PlayLayer) {
+    void updateVisibility(float dt) {
+        if (!g.skipVisuals) PlayLayer::updateVisibility(dt);
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        if (g.skipVisuals) return;
+        if (g.hitboxes && m_debugDrawNode) m_debugDrawNode->setVisible(true);
+        if (g.trajectory) {
+            g.assisted = true;
+            trajectory::draw(this);
+        }
+    }
+
+    // The game already knows how to draw hitboxes and their trail. It only needs to be told yes.
+    bool shouldDrawDebugHitboxes() { return g.hitboxes || PlayLayer::shouldDrawDebugHitboxes(); }
+    bool shouldDrawHitboxTrail() { return g.hitboxTrail || PlayLayer::shouldDrawHitboxTrail(); }
+    bool shouldRecordHitboxTrail() { return g.hitboxTrail || PlayLayer::shouldRecordHitboxTrail(); }
+
+    // ---------- attempts and checkpoints ----------
+
+    void resetLevel() {
+        g.loaded = nullptr;
+        PlayLayer::resetLevel();
+
+        uint64_t seed = 0;
+        if (g.loaded && brain_load_checkpoint(g.brain, reinterpret_cast<uint64_t>(g.loaded), &seed)) {
+            GameToolbox::fast_srand(seed);
+            Press fix;
+            while (brain_mismatch(g.brain, &fix)) {
+                g.pressing = true;
+                this->handleButton(fix.down, fix.button, !fix.player2);
+                g.pressing = false;
+                brain_pressed(g.brain, brain_step(g.brain) + 1, fix.button, fix.player2, fix.down);
+            }
+            return;
+        }
+        brain_restart(g.brain);
+        g.assisted = !g.idle();
+        if (g.mode() != Off) GameToolbox::fast_srand(brain_macro_seed(g.brain));
+    }
+
+    void loadFromCheckpoint(CheckpointObject* checkpoint) {
+        g.loaded = checkpoint;
+        PlayLayer::loadFromCheckpoint(checkpoint);
+    }
+
+    CheckpointObject* createCheckpoint() {
+        auto checkpoint = PlayLayer::createCheckpoint();
+        if (checkpoint) {
+            brain_place_checkpoint(g.brain, reinterpret_cast<uint64_t>(checkpoint), GameToolbox::getfast_srand());
+        }
+        return checkpoint;
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        if (trajectory::running()) {
+            if (trajectory::isPretend(player)) trajectory::stopHere();
+            return;
+        }
+        // Safe mode: assisted runs are never saved as progress.
+        bool test = m_isTestMode;
+        if (g.assisted) m_isTestMode = true;
+        PlayLayer::destroyPlayer(player, object);
+        m_isTestMode = test;
+    }
+
+    void levelComplete() {
+        bool test = m_isTestMode;
+        if (g.assisted) m_isTestMode = true;
+        PlayLayer::levelComplete();
+        m_isTestMode = test;
+    }
+
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        g.updateAudio();
+    }
+
+    void onQuit() {
+        if (render::active()) render::finish();
+        trajectory::clear();
+        brain_set_mode(g.brain, Off);
+        g.stepper = false;
+        PlayLayer::onQuit();
+        if (auto engine = FMODAudioEngine::sharedEngine(); engine->m_system) {
+            FMOD::ChannelGroup* everything = nullptr;
+            if (engine->m_system->getMasterChannelGroup(&everything) == FMOD_OK) {
+                everything->setPitch(1.f);
+                everything->setPaused(false);
+            }
+        }
+    }
+};
+
+// ---------- actions ----------
+
+namespace actions {
+    std::filesystem::path macros() {
+        auto dir = Mod::get()->getConfigDir() / "macros";
+        (void)file::createDirectoryAll(dir);
+        return dir;
+    }
+
+    std::filesystem::path renders() {
+        auto dir = Mod::get()->getConfigDir() / "renders";
+        (void)file::createDirectoryAll(dir);
+        return dir;
+    }
+
+    static void say(std::string const& text, NotificationIcon icon) {
+        Notification::create(text, icon)->show();
+    }
+
+    void start(Mode mode) {
+        auto layer = PlayLayer::get();
+        if (!layer) return say("Open a level first", NotificationIcon::Error);
+        if (mode == Play && !brain_macro_inputs(g.brain)) return say("No macro loaded", NotificationIcon::Error);
+        if (mode == Record) {
+            auto level = layer->m_level;
+            std::string name = level->m_levelName;
+            uint32_t seed = std::random_device {}() & 0x7fffffff;
+            brain_new_macro(g.brain, g.tps, seed, level->m_levelID.value(), Text(name), level->isPlatformer());
+        }
+        brain_set_mode(g.brain, mode);
+        layer->resetLevelFromStart();
+    }
+
+    void stop() {
+        if (render::active()) render::finish();
+        brain_set_mode(g.brain, Off);
+    }
+
+    void save(std::string const& name) {
+        auto path = string::pathToString(macros() / (name + ".gdr"));
+        bool ok = brain_macro_inputs(g.brain) && brain_save(g.brain, Text(path));
+        say(ok ? "Saved" : "Couldn't save", ok ? NotificationIcon::Success : NotificationIcon::Error);
+    }
+
+    void load(std::string const& name) {
+        stop();
+        auto path = string::pathToString(macros() / name);
+        bool ok = brain_load(g.brain, Text(path));
+        say(ok ? "Loaded" : "Couldn't read that macro", ok ? NotificationIcon::Success : NotificationIcon::Error);
+    }
+}
+
+// ---------- keybinds ----------
+
+static void onKey(char const* key, bool repeats, auto action) {
+    KeybindSettingPressedEventV3(Mod::get(), key).listen(
+        [=](Keybind const&, bool down, bool repeat, double) {
+            if (!down || (repeat && !repeats)) return false;
+            action();
+            return true;
+        }
+    ).leak();
+}
+
+static void flip(char const* setting) {
+    Mod::get()->setSettingValue<bool>(setting, !Mod::get()->getSettingValue<bool>(setting));
+}
+
+$on_mod(Loaded) {
+    g.readSettings();
+    // Any setting changed: read them all again. It's rare and takes no time.
+    listenForAllSettingChanges([](std::string_view, std::shared_ptr<SettingV3>) { g.readSettings(); });
+
+    onKey("key-menu", false, [] { openMenu(); });
+    onKey("key-stepper", false, [] {
+        if (!PlayLayer::get()) return;
+        g.stepper = !g.stepper;
+        g.updateAudio();
+    });
+    onKey("key-step", true, [] { if (g.stepper) brain_ask_step(g.brain); });
+    onKey("key-speed", false, [] { g.speedOn = !g.speedOn; g.updateAudio(); });
+    onKey("key-trajectory", false, [] { flip("trajectory"); });
+    onKey("key-hitboxes", false, [] { flip("hitboxes"); });
+}

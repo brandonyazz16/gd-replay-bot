@@ -1,0 +1,43 @@
+{
+	"geode": "6.2.1",
+	"gd": { "win": "2.2091" },
+	"id": "brandonyazz16.gd-replay-bot",
+	"name": "GD Replay Bot",
+	"version": "v0.1.0",
+	"developer": "brandonyazz16",
+	"description": "Record, play back and render levels.",
+	"settings": {
+		"title-playback": { "type": "title", "name": "Playback" },
+		"tps": { "type": "float", "name": "TPS", "description": "Physics steps per second. A macro always plays at the TPS it was recorded at.", "default": 240, "min": 240, "max": 10000 },
+		"speed": { "type": "float", "name": "Speedhack", "description": "Game speed. Doesn't change the physics.", "default": 1, "min": 0.01, "max": 10 },
+		"audio-speed": { "type": "bool", "name": "Audio Speedhack", "description": "The song follows the speedhack.", "default": true },
+		"block-inputs": { "type": "bool", "name": "Block Inputs During Playback", "default": true },
+
+		"title-updater": { "type": "title", "name": "Updater" },
+		"lock-delta": { "type": "bool", "name": "Lock Delta", "description": "Every physics update is exactly 1/TPS long. Always on while recording or playing.", "default": true },
+		"real-time": { "type": "bool", "name": "Real Time", "description": "On: catches up after a lag spike. Off: the game slows down instead.", "default": false },
+		"dynamic-upr": { "type": "bool", "name": "Dynamic UPR", "description": "Updates per render follow how long each frame really took. Off: a fixed number per frame.", "default": true },
+		"target-fps": { "type": "int", "name": "Target FPS", "default": 240, "min": 1, "max": 10000 },
+
+		"title-assist": { "type": "title", "name": "Assist" },
+		"trajectory": { "type": "bool", "name": "Trajectory", "description": "Shows where you go if you hold (green) or let go (red). The line ends at orbs, pads and portals.", "default": false },
+		"trajectory-steps": { "type": "int", "name": "Trajectory Length", "description": "In physics steps.", "default": 240, "min": 10, "max": 2000 },
+		"hitboxes": { "type": "bool", "name": "Hitboxes", "default": false },
+		"hitbox-trail": { "type": "bool", "name": "Hitbox Trail", "default": false },
+		"hitbox-trail-length": { "type": "int", "name": "Hitbox Trail Length", "default": 240, "min": 1, "max": 5000 },
+
+		"title-render": { "type": "title", "name": "Render" },
+		"ffmpeg": { "type": "string", "name": "ffmpeg", "description": "Path to ffmpeg.exe. Leave it as is if ffmpeg is on your PATH.", "default": "ffmpeg" },
+		"render-height": { "type": "int", "name": "Height", "description": "The width follows your window's shape.", "default": 1080, "min": 144, "max": 4320 },
+		"render-fps": { "type": "int", "name": "Video FPS", "default": 60, "min": 1, "max": 480 },
+		"render-options": { "type": "string", "name": "Video Options", "description": "Passed to ffmpeg.", "default": "-c:v libx264 -crf 18 -preset fast" },
+
+		"title-keys": { "type": "title", "name": "Keybinds" },
+		"key-menu": { "type": "keybind", "name": "Open Menu", "default": "F4", "category": "gameplay" },
+		"key-stepper": { "type": "keybind", "name": "Frame Stepper", "default": "V", "category": "gameplay" },
+		"key-step": { "type": "keybind", "name": "Step One Frame", "default": "C", "category": "gameplay" },
+		"key-speed": { "type": "keybind", "name": "Toggle Speedhack", "default": [], "category": "gameplay" },
+		"key-trajectory": { "type": "keybind", "name": "Toggle Trajectory", "default": [], "category": "gameplay" },
+		"key-hitboxes": { "type": "keybind", "name": "Toggle Hitboxes", "default": [], "category": "gameplay" }
+	}
+}

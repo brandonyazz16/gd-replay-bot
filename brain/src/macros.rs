@@ -1,0 +1,268 @@
+//! Recording and playing back a macro.
+//!
+//! Time is counted in physics steps, never in frames, so the frame rate can't matter.
+
+use std::collections::HashMap;
+
+/// One button change. 8 bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Input {
+    /// The physics step it happens on. The first step of an attempt is 1.
+    pub step: u32,
+    /// 1 = jump, 2 = left, 3 = right.
+    pub button: u8,
+    pub player2: bool,
+    pub down: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Macro {
+    pub tps: f64,
+    pub seed: u32,
+    pub level_id: u32,
+    pub level_name: String,
+    /// How long the attempt lasted, in steps.
+    pub steps: u32,
+    pub platformer: bool,
+    pub inputs: Vec<Input>,
+}
+
+impl Default for Macro {
+    fn default() -> Self {
+        Macro {
+            tps: 240.0,
+            seed: 0,
+            level_id: 0,
+            level_name: String::new(),
+            steps: 0,
+            platformer: false,
+            inputs: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Mode {
+    Off = 0,
+    Record = 1,
+    Play = 2,
+}
+
+/// Which buttons are down: one slot per player and button.
+type Held = [bool; 6];
+
+fn slot(button: u8, player2: bool) -> Option<usize> {
+    (1..=3)
+        .contains(&button)
+        .then(|| button as usize - 1 + if player2 { 3 } else { 0 })
+}
+
+pub struct Bot {
+    pub mode: Mode,
+    pub data: Macro,
+    /// The step the game is on right now.
+    pub step: u32,
+    /// Playback: the next input to press.
+    next: usize,
+    /// Recording: what the macro has held down.
+    held: Held,
+    /// What the player is really holding on the keyboard or mouse.
+    fingers: Held,
+    /// Practice mode: checkpoint -> the step it was placed on, and the random seed there.
+    checkpoints: HashMap<u64, (u32, u64)>,
+}
+
+impl Default for Bot {
+    fn default() -> Self {
+        Bot {
+            mode: Mode::Off,
+            data: Macro::default(),
+            step: 0,
+            next: 0,
+            held: [false; 6],
+            fingers: [false; 6],
+            checkpoints: HashMap::new(),
+        }
+    }
+}
+
+impl Bot {
+    /// The attempt started over from the beginning.
+    pub fn restart(&mut self) {
+        self.step = 0;
+        self.next = 0;
+        self.held = [false; 6];
+        self.checkpoints.clear();
+        if self.mode == Mode::Record {
+            self.data.inputs.clear();
+            self.data.inputs.reserve(8192); // so nothing has to grow in the middle of a run
+            self.data.steps = 0;
+        }
+    }
+
+    /// The next input due on the current step, if there is one. Call until it returns None.
+    pub fn due(&mut self) -> Option<Input> {
+        if self.mode != Mode::Play {
+            return None;
+        }
+        let input = *self.data.inputs.get(self.next)?;
+        if input.step > self.step {
+            return None;
+        }
+        self.next += 1;
+        Some(input)
+    }
+
+    pub fn finished_playing(&self) -> bool {
+        self.mode == Mode::Play && self.next >= self.data.inputs.len()
+    }
+
+    /// The player pressed or let go of something. `step` is the step it will affect.
+    pub fn pressed(&mut self, step: u32, button: u8, player2: bool, down: bool) {
+        let Some(slot) = slot(button, player2) else { return };
+        self.fingers[slot] = down;
+        if self.mode == Mode::Record && self.held[slot] != down {
+            self.held[slot] = down;
+            self.data.inputs.push(Input { step, button, player2, down });
+        }
+    }
+
+    /// Remembers what the player is holding without recording it (dead, or playing a macro).
+    pub fn fingers_only(&mut self, button: u8, player2: bool, down: bool) {
+        if let Some(slot) = slot(button, player2) {
+            self.fingers[slot] = down;
+        }
+    }
+
+    pub fn place_checkpoint(&mut self, id: u64, seed: u64) {
+        self.checkpoints.insert(id, (self.step, seed));
+    }
+
+    /// Back to a checkpoint: everything recorded after it is thrown away.
+    /// Returns the random seed to put back.
+    pub fn load_checkpoint(&mut self, id: u64) -> Option<u64> {
+        let &(step, seed) = self.checkpoints.get(&id)?;
+        self.step = step;
+        let keep = self.data.inputs.partition_point(|i| i.step <= step);
+        self.next = keep;
+        if self.mode == Mode::Record {
+            self.data.inputs.truncate(keep);
+            self.held = [false; 6];
+            for input in &self.data.inputs {
+                if let Some(slot) = slot(input.button, input.player2) {
+                    self.held[slot] = input.down;
+                }
+            }
+        }
+        Some(seed)
+    }
+
+    /// After a respawn, the macro may be holding a button the player has let go of (or the other
+    /// way round). Returns the next button to fix; the game presses it and it gets recorded.
+    pub fn mismatch(&self) -> Option<Input> {
+        if self.mode != Mode::Record {
+            return None;
+        }
+        (0..6).find(|&s| self.held[s] != self.fingers[s]).map(|s| Input {
+            step: self.step + 1,
+            button: (s % 3) as u8 + 1,
+            player2: s >= 3,
+            down: self.fingers[s],
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recording() -> Bot {
+        let mut bot = Bot { mode: Mode::Record, ..Bot::default() };
+        bot.restart();
+        bot
+    }
+
+    /// Plays the whole macro and returns every press with the step it came out on.
+    fn play(bot: &mut Bot, steps: u32) -> Vec<Input> {
+        bot.mode = Mode::Play;
+        bot.restart();
+        let mut out = Vec::new();
+        for step in 1..=steps {
+            bot.step = step;
+            while let Some(input) = bot.due() {
+                assert_eq!(input.step, step);
+                out.push(input);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn plays_back_exactly_what_was_recorded() {
+        let mut bot = recording();
+        for (step, down) in [(10, true), (25, false), (25, true), (26, false)] {
+            bot.step = step;
+            bot.pressed(step, 1, false, down);
+        }
+        let recorded = bot.data.inputs.clone();
+        assert_eq!(recorded.len(), 4);
+        assert_eq!(play(&mut bot, 100), recorded);
+        assert!(bot.finished_playing());
+    }
+
+    #[test]
+    fn dying_cuts_everything_after_the_checkpoint() {
+        let mut bot = recording();
+        bot.pressed(10, 1, false, true);
+        bot.pressed(20, 1, false, false);
+        bot.step = 30;
+        bot.place_checkpoint(7, 99);
+        bot.pressed(40, 1, false, true);
+        bot.pressed(50, 1, false, false);
+        assert_eq!(bot.load_checkpoint(7), Some(99));
+        assert_eq!(bot.step, 30);
+        assert_eq!(bot.data.inputs.len(), 2);
+        assert_eq!(bot.mismatch(), None);
+    }
+
+    #[test]
+    fn an_input_on_the_checkpoints_own_step_is_kept() {
+        let mut bot = recording();
+        bot.pressed(30, 1, false, true);
+        bot.step = 30;
+        bot.place_checkpoint(1, 0);
+        bot.load_checkpoint(1);
+        assert_eq!(bot.data.inputs.len(), 1);
+    }
+
+    #[test]
+    fn letting_go_while_dead_is_fixed_after_respawning() {
+        let mut bot = recording();
+        bot.pressed(10, 1, false, true);
+        bot.step = 30;
+        bot.place_checkpoint(1, 0);
+        bot.step = 60;
+        bot.fingers_only(1, false, false);
+        bot.load_checkpoint(1);
+        let fix = bot.mismatch().unwrap();
+        assert_eq!((fix.step, fix.down), (31, false));
+        bot.pressed(fix.step, fix.button, fix.player2, fix.down);
+        assert_eq!(bot.mismatch(), None);
+        assert_eq!(bot.data.inputs.len(), 2);
+    }
+
+    #[test]
+    fn both_players_are_separate() {
+        let mut bot = recording();
+        bot.pressed(5, 1, false, true);
+        bot.pressed(5, 1, true, true);
+        bot.pressed(6, 1, true, true); // already down: ignored
+        assert_eq!(bot.data.inputs.len(), 2);
+    }
+
+    #[test]
+    fn inputs_are_small() {
+        assert_eq!(std::mem::size_of::<Input>(), 8);
+    }
+}

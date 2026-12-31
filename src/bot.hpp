@@ -1,0 +1,72 @@
+#pragma once
+#include "brain.hpp"
+#include <Geode/Geode.hpp>
+
+// Everything the hooks share. Main thread only.
+struct Bot {
+    Brain* brain = brain_new();
+
+    // Settings, copied here so nothing has to be looked up during a run.
+    double tps = 240, speed = 1, targetFps = 240;
+    bool audioSpeed = true, blockInputs = true;
+    bool lockDelta = true, realTime = false, dynamicUpr = true;
+    bool trajectory = false, hitboxes = false, hitboxTrail = false;
+    int trajectorySteps = 240, trailLength = 240;
+
+    bool stepper = false;
+    bool speedOn = true;
+
+    // The step being run right now.
+    bool inStep = false;    // our own step is running
+    bool stepRan = false;   // the game really processed it
+    bool pressing = false;  // the macro is pressing a button
+    bool skipVisuals = false;
+    double stepDelta = 0;
+    double frameTime = 0;   // how long the last frame took, untouched by any speed
+
+    // This attempt used something that makes it not count.
+    bool assisted = false;
+
+    CheckpointObject* loaded = nullptr;
+
+    Mode mode() const { return static_cast<Mode>(brain_mode(brain)); }
+    double currentSpeed() const { return speedOn ? speed : 1.0; }
+    double currentTps() const { return mode() == Play ? brain_macro_tps(brain) : tps; }
+    // Nothing to do: the game runs completely untouched.
+    bool idle() const {
+        return mode() == Off && !stepper && tps == 240 && currentSpeed() == 1;
+    }
+
+    void readSettings();
+    void updateAudio();
+};
+
+extern Bot g;
+
+namespace actions {
+    void start(Mode mode);
+    void stop();
+    void save(std::string const& name);
+    void load(std::string const& name);
+    std::filesystem::path macros();
+    std::filesystem::path renders();
+}
+
+namespace trajectory {
+    bool running();         // the pretend player is moving right now
+    void draw(PlayLayer* layer);
+    void clear();           // the level is closing
+    void stopHere();        // the pretend player hit something that ends the line
+    bool isPretend(PlayerObject* player);
+    void sawDeltas(float move, float collide);
+}
+
+namespace render {
+    bool active();
+    void start();
+    void finish();
+    void frame(PlayLayer* layer);
+    int fps();
+}
+
+void openMenu();
