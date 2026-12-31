@@ -1,0 +1,32 @@
+# Tests the Rust half, then builds the .geode file on Windows.
+# Only runs while the repository is public, where GitHub's builds are free.
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test the Rust half
+        run: cargo test --release
+        working-directory: brain
+      - name: Add the Windows target
+        run: rustup target add x86_64-pc-windows-msvc
+      - name: Build the mod
+        id: build
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GD Replay Bot
+          path: ${{ steps.build.outputs.build-output }}
