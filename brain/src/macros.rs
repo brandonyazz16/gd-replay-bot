@@ -166,15 +166,14 @@ impl Bot {
     /// The player pressed or let go of something. `step` is the step it will affect.
     pub fn pressed(&mut self, step: u32, button: u8, player2: bool, down: bool) {
         let Some(slot) = slot(button, player2) else { return };
-        self.fingers[slot] = down;
         if self.mode == Mode::Record && self.held[slot] != down {
             self.held[slot] = down;
             self.data.inputs.push(Input { step, button, player2, down });
         }
     }
 
-    /// Remembers what the player is holding without recording it (dead, or playing a macro).
-    pub fn fingers_only(&mut self, button: u8, player2: bool, down: bool) {
+    /// What the player is really holding. This never presses or records anything.
+    pub fn set_finger(&mut self, button: u8, player2: bool, down: bool) {
         if let Some(slot) = slot(button, player2) {
             self.fingers[slot] = down;
         }
@@ -208,17 +207,18 @@ impl Bot {
         Some(seed)
     }
 
-    /// After a respawn, the macro may be holding a button the player has let go of (or the other
-    /// way round). Returns the next button to fix; the game presses it and it gets recorded.
+    /// After a respawn, the macro may still be holding a button the player let go of while dead.
+    /// Returns the next one to let go; the game does it and it gets recorded.
+    /// It never presses anything: a respawn must not click by itself.
     pub fn mismatch(&self) -> Option<Input> {
         if self.mode != Mode::Record {
             return None;
         }
-        (0..6).find(|&s| self.held[s] != self.fingers[s]).map(|s| Input {
+        (0..6).find(|&s| self.held[s] && !self.fingers[s]).map(|s| Input {
             step: self.step + 1,
             button: (s % 3) as u8 + 1,
             player2: s >= 3,
-            down: self.fingers[s],
+            down: false,
         })
     }
 }
@@ -293,13 +293,41 @@ mod tests {
         bot.step = 30;
         bot.place_checkpoint(1, 0);
         bot.step = 60;
-        bot.fingers_only(1, false, false);
+        bot.set_finger(1, false, false);
         bot.load_checkpoint(1);
         let fix = bot.mismatch().unwrap();
         assert_eq!((fix.step, fix.down), (31, false));
         bot.pressed(fix.step, fix.button, fix.player2, fix.down);
         assert_eq!(bot.mismatch(), None);
         assert_eq!(bot.data.inputs.len(), 2);
+    }
+
+    #[test]
+    fn respawning_never_clicks_by_itself() {
+        let mut bot = recording();
+        bot.step = 30;
+        bot.place_checkpoint(1, 0);
+        bot.step = 60;
+        bot.set_finger(1, false, true); // pressed while dead, and still down
+        bot.load_checkpoint(1);
+        assert_eq!(bot.mismatch(), None);
+        // Letting go of that press later is not part of the macro either.
+        bot.set_finger(1, false, false);
+        bot.pressed(40, 1, false, false);
+        assert!(bot.data.inputs.is_empty());
+    }
+
+    #[test]
+    fn holding_through_a_respawn_keeps_holding() {
+        let mut bot = recording();
+        bot.set_finger(1, false, true);
+        bot.pressed(10, 1, false, true);
+        bot.step = 30;
+        bot.place_checkpoint(1, 0);
+        bot.step = 60;
+        bot.load_checkpoint(1);
+        assert_eq!(bot.mismatch(), None);
+        assert_eq!(bot.data.inputs.len(), 1);
     }
 
     #[test]

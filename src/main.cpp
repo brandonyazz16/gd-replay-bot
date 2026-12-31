@@ -142,8 +142,19 @@ class $modify(GJBaseGameLayer) {
         return g.inStep ? g.stepDelta : GJBaseGameLayer::getModifiedDelta(dt);
     }
 
+    // Outside of two-player levels, both players' keys do the same thing.
+    bool secondPlayer(bool player2) { return player2 && m_levelSettings->m_twoPlayerMode; }
+
+    // Keeps track of what's really being held, from the keys themselves.
+    void watchFingers() {
+        for (auto const& c : m_queuedButtons) {
+            brain_fingers(g.brain, static_cast<int>(c.m_button), secondPlayer(c.m_isPlayer2), c.m_isPush);
+        }
+    }
+
     // Recording and playback meet at the same spot in the step, so they can't be off by one.
     void processQueuedButtons(float dt, bool clearInputQueue) {
+        watchFingers();
         if (g.inStep && !g.stepRan) {
             g.stepRan = true;
             Press press;
@@ -160,12 +171,9 @@ class $modify(GJBaseGameLayer) {
         if (!g.pressing && PlayLayer::get()) {
             if (g.mode() == Record && !m_player1->m_isDead) {
                 auto step = brain_step(g.brain) + (g.inStep ? 0 : 1);
-                brain_pressed(g.brain, step, button, !isPlayer1, down);
+                brain_pressed(g.brain, step, button, secondPlayer(!isPlayer1), down);
             }
-            else {
-                brain_fingers(g.brain, button, !isPlayer1, down);
-                if (g.mode() == Play && g.blockInputs) return;
-            }
+            else if (g.mode() == Play && g.blockInputs) return;
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
     }
@@ -201,11 +209,11 @@ class $modify(GJBaseGameLayer) {
         if (!trajectory::running()) GJBaseGameLayer::toggleDualMode(object, dual, player, noEffects);
     }
 
-    void spawnGroup(int group, bool ordered, double delay, gd::vector<int> const& remap, int trigger, int control) {
+    void spawnGroup(int group, bool ordered, double delay, std::vector<int> const& remap, int trigger, int control) {
         if (!trajectory::running()) GJBaseGameLayer::spawnGroup(group, ordered, delay, remap, trigger, control);
     }
 
-    void toggleGroupTriggered(int group, bool on, gd::vector<int> const& remap, int trigger, int control) {
+    void toggleGroupTriggered(int group, bool on, std::vector<int> const& remap, int trigger, int control) {
         if (!trajectory::running()) GJBaseGameLayer::toggleGroupTriggered(group, on, remap, trigger, control);
     }
 
@@ -255,10 +263,9 @@ class $modify(PlayLayer) {
             for (bool second : { false, true }) {
                 if (second && !m_levelSettings->m_twoPlayerMode) continue;
                 auto player = second ? m_player2 : m_player1;
-                bool wanted = brain_finger(g.brain, button, second);
-                if (player->m_holdingButtons[button] == wanted) continue;
+                if (!player->m_holdingButtons[button] || brain_finger(g.brain, button, second)) continue;
                 g.pressing = true;
-                this->handleButton(wanted, button, !second);
+                this->handleButton(false, button, !second);
                 g.pressing = false;
             }
         }
@@ -273,6 +280,13 @@ class $modify(PlayLayer) {
 
     void resetLevel() {
         if (render::active()) render::finish(); // it died, so the video is over
+        // Clicks made while dead would otherwise wait in line and go off after respawning.
+        for (auto const& c : m_queuedButtons) {
+            bool second = c.m_isPlayer2 && m_levelSettings->m_twoPlayerMode;
+            brain_fingers(g.brain, static_cast<int>(c.m_button), second, c.m_isPush);
+        }
+        m_queuedButtons.clear();
+
         g.loaded = nullptr;
         PlayLayer::resetLevel();
 

@@ -118,7 +118,7 @@ pub extern "C" fn brain_pressed(b: &mut Brain, step: u32, button: i32, player2: 
 
 #[no_mangle]
 pub extern "C" fn brain_fingers(b: &mut Brain, button: i32, player2: bool, down: bool) {
-    b.bot.fingers_only(button as u8, player2, down);
+    b.bot.set_finger(button as u8, player2, down);
 }
 
 /// Is the player really holding this button?

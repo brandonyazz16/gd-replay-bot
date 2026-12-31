@@ -261,7 +261,7 @@ class $modify(EnhancedGameObject) {
 };
 
 class $modify(EffectGameObject) {
-    void triggerObject(GJBaseGameLayer* layer, int id, gd::vector<int> const* remap) {
+    void triggerObject(GJBaseGameLayer* layer, int id, std::vector<int> const* remap) {
         if (!s_running) EffectGameObject::triggerObject(layer, id, remap);
     }
 };
