@@ -316,7 +316,6 @@ class $modify(PlayLayer) {
                 if (g.mode() == Off) letGoOfOldButtons();
             }
         }
-        if (!g.loaded) s_saved.clear();
 
         uint64_t seed = 0;
         bool fromCheckpoint = g.loaded != nullptr;

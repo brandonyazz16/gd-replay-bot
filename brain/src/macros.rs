@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(bot.data.inputs, before);
         // Going further back only drops what came after that checkpoint, and forward gets it back.
         bot.step = 600;
-        bot.pressed(600, 1, false, true);
+        bot.pressed(600, 1, false, false); // the last recorded press was still down
         bot.place_checkpoint(2, 6);
         bot.load_checkpoint(1);
         assert_eq!(bot.data.inputs, before);
