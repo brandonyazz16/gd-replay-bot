@@ -5,7 +5,7 @@
 	},
 	"id": "brandonyazz16.gd-replay-bot",
 	"name": "GD Replay Bot",
-	"version": "v0.6.1",
+	"version": "v0.6.2",
 	"developer": "brandonyazz16",
 	"description": "Record, play back and render levels.",
 	"incompatibilities": {

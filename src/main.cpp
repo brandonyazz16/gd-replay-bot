@@ -366,6 +366,21 @@ class $modify(PlayLayer) {
         return checkpoint;
     }
 
+    // Playback died. Was it the bot, or was it recorded that way?
+    void explainDeath() {
+        auto step = brain_step(g.brain);
+        auto drift = brain_drift(g.brain);
+        std::string why =
+            !drift.checked ? "nothing to compare with" :
+            drift.step ? fmt::format("the bot drifted at step {}", drift.step) :
+            brain_macro_steps(g.brain) <= step + 1 ? "exact, the recording ends here" :
+            "exact until now";
+        log::info("Playback died at step {} ({:.2f}%), {} TPS, {} steps checked: {}",
+            step, this->getCurrentPercent(), g.currentTps(), drift.checked, why);
+        Notification::create(fmt::format("Died at step {}: {}", step, why),
+            drift.step ? NotificationIcon::Error : NotificationIcon::Info, 5.f)->show();
+    }
+
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         if (trajectory::running()) {
             if (trajectory::isPretend(player)) trajectory::stopHere();
@@ -374,8 +389,10 @@ class $modify(PlayLayer) {
         // Safe mode: assisted runs are never saved as progress.
         bool test = m_isTestMode;
         if (g.assisted) m_isTestMode = true;
+        bool wasDead = player->m_isDead;
         PlayLayer::destroyPlayer(player, object);
         m_isTestMode = test;
+        if (g.mode() == Play && !wasDead && player->m_isDead) explainDeath();
     }
 
     void levelComplete() {
