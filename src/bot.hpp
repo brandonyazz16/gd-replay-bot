@@ -9,6 +9,8 @@ struct Bot {
     // Settings, copied here so nothing has to be looked up during a run.
     double tps = 240, speed = 1, targetFps = 240;
     bool audioSpeed = true, blockInputs = true, practiceFix = true;
+    bool fpsBypass = false;
+    double fps = 360;
     bool lockDelta = true, realTime = false, dynamicUpr = true;
     bool trajectory = false, hitboxes = false, hitboxTrail = false;
     int trajectorySteps = 240, trailLength = 240;
@@ -46,6 +48,7 @@ struct Bot {
 
     void readSettings();
     void updateAudio();
+    void updateFps();
 };
 
 extern Bot g;

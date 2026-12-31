@@ -112,12 +112,14 @@ namespace render {
         g.stepper = false;
         actions::start(Play); // before turning on: a restart while rendering ends the video
         s_active = g.rendering = true;
+        g.updateFps();
         g.updateAudio();
     }
 
     void finish() {
         if (!s_active) return;
         s_active = g.rendering = false;
+        g.updateFps();
         bool ok = brain_video_finish(g.brain);
         deletePicture();
         g.updateAudio();

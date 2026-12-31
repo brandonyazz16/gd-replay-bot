@@ -3,6 +3,7 @@
 
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <chrono>
 #include <random>
@@ -25,6 +26,8 @@ void Bot::readSettings() {
     audioSpeed = mod->getSettingValue<bool>("audio-speed");
     blockInputs = mod->getSettingValue<bool>("block-inputs");
     practiceFix = mod->getSettingValue<bool>("practice-fix");
+    fpsBypass = mod->getSettingValue<bool>("fps-bypass");
+    fps = mod->getSettingValue<double>("fps");
     lockDelta = mod->getSettingValue<bool>("lock-delta");
     realTime = mod->getSettingValue<bool>("real-time");
     dynamicUpr = mod->getSettingValue<bool>("dynamic-upr");
@@ -44,6 +47,33 @@ void Bot::updateAudio() {
     everything->setPaused(playing && (stepper || menuOpen));
     everything->setMute(render::active());
 }
+
+// The FPS bypass. The director keeps the game's own frame rate, so that's what we go back to.
+void Bot::updateFps() {
+    static bool s_changed = false, s_vsync = false;
+    auto app = CCApplication::get();
+    if (fpsBypass || rendering) {
+        if (!s_changed) s_vsync = app->getVerticalSyncEnabled();
+        s_changed = true;
+        app->toggleVerticalSync(false);
+        app->setAnimationInterval(1.0 / (rendering ? 10000.0 : fps)); // videos go as fast as they can
+    }
+    else if (s_changed) {
+        s_changed = false;
+        app->toggleVerticalSync(s_vsync);
+        app->setAnimationInterval(CCDirector::get()->getAnimationInterval());
+    }
+}
+
+// The game sets its own frame rate while starting up, so ours goes in after that.
+class $modify(MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        g.updateFps();
+        g.updateAudio();
+        return true;
+    }
+};
 
 // ---------- the updater ----------
 
@@ -322,6 +352,7 @@ class $modify(PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
         g.updateAudio();
+        g.updateFps();
     }
 
     void onQuit() {
@@ -425,6 +456,7 @@ $on_mod(Loaded) {
     listenForAllSettingChanges([](std::string_view, std::shared_ptr<SettingV3>) {
         g.readSettings();
         g.updateAudio();
+        g.updateFps();
     });
 
     onKey("key-overlay", false, [] { toggleOverlay(); });

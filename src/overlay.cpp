@@ -190,6 +190,8 @@ class Overlay : public Popup {
 
     void buildUpdater() {
         beginTab(2);
+        toggle("FPS Bypass", "fps-bypass");
+        number<double>("FPS", "fps", 1, 10000);
         number<double>("TPS", "tps", 240, 10000);
         toggle("Lock Delta", "lock-delta");
         toggle("Real Time", "real-time");
