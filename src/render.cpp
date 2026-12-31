@@ -99,10 +99,10 @@ namespace render {
             deletePicture();
             return Notification::create("Couldn't start ffmpeg. Check its path in the settings", NotificationIcon::Error)->show();
         }
-        s_active = true;
         g.stepper = false;
+        actions::start(Play); // before turning on: a restart while rendering ends the video
+        s_active = true;
         g.updateAudio();
-        actions::start(Play);
     }
 
     void finish() {

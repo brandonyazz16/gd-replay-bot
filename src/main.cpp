@@ -25,7 +25,6 @@ void Bot::readSettings() {
     hitboxes = mod->getSettingValue<bool>("hitboxes");
     hitboxTrail = mod->getSettingValue<bool>("hitbox-trail");
     trailLength = mod->getSettingValue<int64_t>("hitbox-trail-length");
-    updateAudio();
 }
 
 void Bot::updateAudio() {
@@ -172,7 +171,10 @@ class $modify(PlayLayer) {
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
         if (g.skipVisuals) return;
-        if (g.hitboxes && m_debugDrawNode) m_debugDrawNode->setVisible(true);
+        if (g.hitboxes || g.hitboxTrail) {
+            g.assisted = true;
+            if (m_debugDrawNode) m_debugDrawNode->setVisible(true);
+        }
         if (g.trajectory) {
             g.assisted = true;
             trajectory::draw(this);
@@ -187,6 +189,7 @@ class $modify(PlayLayer) {
     // ---------- attempts and checkpoints ----------
 
     void resetLevel() {
+        if (render::active()) render::finish(); // it died, so the video is over
         g.loaded = nullptr;
         PlayLayer::resetLevel();
 
@@ -237,6 +240,11 @@ class $modify(PlayLayer) {
         if (g.assisted) m_isTestMode = true;
         PlayLayer::levelComplete();
         m_isTestMode = test;
+        if (g.mode() == Record) {
+            // Stop here, or pressing retry would wipe the finished macro.
+            brain_set_mode(g.brain, Off);
+            Notification::create("Macro finished. Save it from the bot menu", NotificationIcon::Success)->show();
+        }
     }
 
     void setupHasCompleted() {
@@ -289,13 +297,23 @@ namespace actions {
             uint32_t seed = std::random_device {}() & 0x7fffffff;
             brain_new_macro(g.brain, g.tps, seed, level->m_levelID.value(), Text(name), level->isPlatformer());
         }
+        if (mode == Play) {
+            auto level = brain_macro_level(g.brain);
+            if (level && level != static_cast<uint32_t>(layer->m_level->m_levelID.value())) {
+                say("This macro is from another level", NotificationIcon::Warning);
+            }
+        }
         brain_set_mode(g.brain, mode);
-        layer->resetLevelFromStart();
+        g.updateAudio();
+        // From the pause menu, its own restart button also closes the menu.
+        if (auto pause = CCScene::get()->getChildByType<PauseLayer>(0)) pause->onRestartFull(nullptr);
+        else layer->resetLevelFromStart();
     }
 
     void stop() {
         if (render::active()) render::finish();
         brain_set_mode(g.brain, Off);
+        g.updateAudio();
     }
 
     void save(std::string const& name) {
@@ -331,7 +349,10 @@ static void flip(char const* setting) {
 $on_mod(Loaded) {
     g.readSettings();
     // Any setting changed: read them all again. It's rare and takes no time.
-    listenForAllSettingChanges([](std::string_view, std::shared_ptr<SettingV3>) { g.readSettings(); });
+    listenForAllSettingChanges([](std::string_view, std::shared_ptr<SettingV3>) {
+        g.readSettings();
+        g.updateAudio();
+    });
 
     onKey("key-menu", false, [] { openMenu(); });
     onKey("key-stepper", false, [] {
