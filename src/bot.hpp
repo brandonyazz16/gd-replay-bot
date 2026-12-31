@@ -28,6 +28,9 @@ struct Bot {
     double stepDelta = 0;
     double frameTime = 0;   // how long the last frame took, untouched by any speed
 
+    bool unsaved = false;   // there are recorded clicks that aren't in a file yet
+    uint32_t bestTry = 0;   // the longest attempt kept so far, in steps
+
     // This attempt used something that makes it not count.
     bool assisted = false;
 
@@ -58,6 +61,8 @@ namespace actions {
     void stop();
     void save(std::string const& name);
     void load(std::string const& name);
+    std::string backUp();   // saves unsaved clicks under a new name, and returns it
+    void keepBestTry();     // before a restart clears them
     asp::fs::Path macros();
     asp::fs::Path renders();
 }

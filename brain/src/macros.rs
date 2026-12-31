@@ -68,6 +68,24 @@ pub struct Drift {
     pub step: u32,
 }
 
+/// Practice mode: everything needed to carry on from a checkpoint.
+struct Checkpoint {
+    step: u32,
+    seed: u64,
+    /// The whole macro up to here, kept as a copy so nothing that happens later can lose it.
+    /// None if no macro was running.
+    macro_so_far: Option<(Vec<Input>, Vec<[f32; 2]>)>,
+}
+
+/// What loading a checkpoint came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Loaded {
+    /// All good. Put this random seed back.
+    Yes { seed: u64 },
+    /// Recording can't go on from here: there's no macro leading up to this checkpoint.
+    NoMacro,
+}
+
 pub struct Bot {
     pub mode: Mode,
     pub data: Macro,
@@ -79,8 +97,7 @@ pub struct Bot {
     held: Held,
     /// What the player is really holding on the keyboard or mouse.
     fingers: Held,
-    /// Practice mode: checkpoint -> the step it was placed on, and the random seed there.
-    checkpoints: HashMap<u64, (u32, u64)>,
+    checkpoints: HashMap<u64, Checkpoint>,
     /// Where the player was after every recorded step. Not saved in the file.
     path: Vec<[f32; 2]>,
     pub drift: Drift,
@@ -108,7 +125,6 @@ impl Bot {
         self.step = 0;
         self.next = 0;
         self.held = [false; 6];
-        self.checkpoints.clear();
         if self.mode == Mode::Record {
             self.data.inputs.clear();
             self.data.inputs.reserve(8192); // so nothing has to grow in the middle of a run
@@ -184,19 +200,27 @@ impl Bot {
     }
 
     pub fn place_checkpoint(&mut self, id: u64, seed: u64) {
-        self.checkpoints.insert(id, (self.step, seed));
+        let macro_so_far = (self.mode != Mode::Off).then(|| {
+            let inputs = self.data.inputs.partition_point(|i| i.step <= self.step);
+            let path = self.path.len().min(self.step as usize);
+            (self.data.inputs[..inputs].to_vec(), self.path[..path].to_vec())
+        });
+        self.checkpoints.insert(id, Checkpoint { step: self.step, seed, macro_so_far });
     }
 
-    /// Back to a checkpoint: everything recorded after it is thrown away.
-    /// Returns the random seed to put back.
-    pub fn load_checkpoint(&mut self, id: u64) -> Option<u64> {
-        let &(step, seed) = self.checkpoints.get(&id)?;
-        self.step = step;
-        let keep = self.data.inputs.partition_point(|i| i.step <= step);
-        self.next = keep;
+    /// The level is closing.
+    pub fn forget_checkpoints(&mut self) {
+        self.checkpoints.clear();
+    }
+
+    /// Back to a checkpoint. Recording carries on with the macro exactly as it was there.
+    pub fn load_checkpoint(&mut self, id: u64) -> Loaded {
+        let Some(c) = self.checkpoints.get(&id) else { return Loaded::NoMacro };
         if self.mode == Mode::Record {
-            self.data.inputs.truncate(keep);
-            self.path.truncate(step as usize);
+            let Some((inputs, path)) = &c.macro_so_far else { return Loaded::NoMacro };
+            self.data.inputs.clone_from(inputs);
+            self.path.clone_from(path);
+            self.data.steps = c.step;
             self.held = [false; 6];
             for input in &self.data.inputs {
                 if let Some(slot) = slot(input.button, input.player2) {
@@ -204,7 +228,9 @@ impl Bot {
                 }
             }
         }
-        Some(seed)
+        self.step = c.step;
+        self.next = self.data.inputs.partition_point(|i| i.step <= c.step);
+        Loaded::Yes { seed: c.seed }
     }
 
     /// After a respawn, the macro may still be holding a button the player let go of while dead.
@@ -270,7 +296,7 @@ mod tests {
         bot.place_checkpoint(7, 99);
         bot.pressed(40, 1, false, true);
         bot.pressed(50, 1, false, false);
-        assert_eq!(bot.load_checkpoint(7), Some(99));
+        assert_eq!(bot.load_checkpoint(7), Loaded::Yes { seed: 99 });
         assert_eq!(bot.step, 30);
         assert_eq!(bot.data.inputs.len(), 2);
         assert_eq!(bot.mismatch(), None);
@@ -327,6 +353,42 @@ mod tests {
         bot.step = 60;
         bot.load_checkpoint(1);
         assert_eq!(bot.mismatch(), None);
+        assert_eq!(bot.data.inputs.len(), 1);
+    }
+
+    #[test]
+    fn a_checkpoint_brings_its_clicks_back_whatever_happened_since() {
+        let mut bot = recording();
+        for step in (10..500).step_by(10) {
+            bot.step = step;
+            bot.pressed(step, 1, false, step % 20 != 0);
+        }
+        let before = bot.data.inputs.clone();
+        bot.place_checkpoint(1, 5);
+        bot.restart(); // the level restarted and the clicks were cleared
+        assert!(bot.data.inputs.is_empty());
+        assert_eq!(bot.load_checkpoint(1), Loaded::Yes { seed: 5 });
+        assert_eq!(bot.data.inputs, before);
+        // Going further back only drops what came after that checkpoint, and forward gets it back.
+        bot.step = 600;
+        bot.pressed(600, 1, false, true);
+        bot.place_checkpoint(2, 6);
+        bot.load_checkpoint(1);
+        assert_eq!(bot.data.inputs, before);
+        bot.load_checkpoint(2);
+        assert_eq!(bot.data.inputs.len(), before.len() + 1);
+    }
+
+    #[test]
+    fn a_checkpoint_without_a_macro_never_touches_the_macro() {
+        let mut bot = recording();
+        bot.pressed(5, 1, false, true);
+        bot.mode = Mode::Off;
+        bot.step = 90;
+        bot.place_checkpoint(1, 0);
+        bot.mode = Mode::Record;
+        assert_eq!(bot.load_checkpoint(1), Loaded::NoMacro);
+        assert_eq!(bot.load_checkpoint(404), Loaded::NoMacro);
         assert_eq!(bot.data.inputs.len(), 1);
     }
 

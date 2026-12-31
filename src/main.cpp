@@ -6,6 +6,7 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <chrono>
+#include <ctime>
 #include <random>
 
 using namespace geode::prelude;
@@ -177,6 +178,7 @@ class $modify(GJBaseGameLayer) {
             if (g.mode() == Record && !m_player1->m_isDead) {
                 auto step = brain_step(g.brain) + (g.inStep ? 0 : 1);
                 brain_pressed(g.brain, step, button, secondPlayer(!isPlayer1), down);
+                g.unsaved = true;
             }
             else if (g.mode() == Play && g.blockInputs) return;
         }
@@ -262,6 +264,18 @@ class $modify(PlayLayer) {
         if (!trajectory::running()) PlayLayer::playGravityEffect(flip);
     }
 
+    // The game can start an attempt with a button already down. That's a click too.
+    void recordHeldButtons() {
+        if (g.mode() != Record) return;
+        for (int button = 1; button <= 3; ++button) {
+            for (bool second : { false, true }) {
+                if (second && !m_levelSettings->m_twoPlayerMode) continue;
+                bool down = (second ? m_player2 : m_player1)->m_holdingButtons[button];
+                brain_pressed(g.brain, brain_step(g.brain) + 1, button, second, down);
+            }
+        }
+    }
+
     // After a practice fix outside of recording: the checkpoint may hold a button nobody is holding.
     void letGoOfOldButtons() {
         for (int button = 1; button <= 3; ++button) {
@@ -305,7 +319,8 @@ class $modify(PlayLayer) {
         if (!g.loaded) s_saved.clear();
 
         uint64_t seed = 0;
-        if (g.loaded && brain_load_checkpoint(g.brain, reinterpret_cast<uint64_t>(g.loaded), &seed)) {
+        bool fromCheckpoint = g.loaded != nullptr;
+        if (fromCheckpoint && brain_load_checkpoint(g.brain, reinterpret_cast<uint64_t>(g.loaded), &seed)) {
             GameToolbox::fast_srand(seed);
             Press fix;
             while (brain_mismatch(g.brain, &fix)) {
@@ -314,11 +329,20 @@ class $modify(PlayLayer) {
                 g.pressing = false;
                 brain_pressed(g.brain, brain_step(g.brain) + 1, fix.button, fix.player2, fix.down);
             }
+            recordHeldButtons();
             return;
         }
+        if (fromCheckpoint && g.mode() == Record) {
+            // Never clear a macro because of a checkpoint it doesn't know.
+            brain_set_mode(g.brain, Off);
+            Notification::create("Recording stopped: that checkpoint is older than it. Your clicks are kept", NotificationIcon::Warning)->show();
+            return;
+        }
+        if (g.mode() == Record) actions::keepBestTry();
         brain_restart(g.brain);
         g.assisted = g.cheating();
         if (g.mode() != Off) GameToolbox::fast_srand(brain_macro_seed(g.brain));
+        recordHeldButtons();
     }
 
     void loadFromCheckpoint(CheckpointObject* checkpoint) {
@@ -364,7 +388,7 @@ class $modify(PlayLayer) {
         if (g.mode() == Record) {
             // Stop here, or pressing retry would wipe the finished macro.
             brain_set_mode(g.brain, Off);
-            Notification::create("Macro finished. Save it from the bot menu", NotificationIcon::Success)->show();
+            Notification::create("Macro saved as " + actions::backUp(), NotificationIcon::Success)->show();
         }
     }
 
@@ -378,6 +402,8 @@ class $modify(PlayLayer) {
         if (render::active()) render::finish();
         trajectory::clear();
         s_saved.clear();
+        actions::backUp();
+        brain_forget_checkpoints(g.brain);
         brain_set_mode(g.brain, Off);
         g.stepper = false;
         PlayLayer::onQuit();
@@ -415,6 +441,8 @@ namespace actions {
         if (!layer) return say("Open a level first", NotificationIcon::Error);
         if (mode == Play && !brain_macro_inputs(g.brain)) return say("No macro loaded", NotificationIcon::Error);
         if (mode == Record) {
+            backUp(); // a new recording replaces the old one
+            g.bestTry = 0;
             auto level = layer->m_level;
             std::string name = level->m_levelName;
             uint32_t seed = std::random_device {}() & 0x7fffffff;
@@ -442,11 +470,36 @@ namespace actions {
     void save(std::string const& name) {
         auto path = (macros() / (name + ".gdr")).string();
         bool ok = brain_macro_inputs(g.brain) && brain_save(g.brain, Text(path));
+        if (ok) g.unsaved = false;
         say(ok ? "Saved" : "Couldn't save", ok ? NotificationIcon::Success : NotificationIcon::Error);
+    }
+
+    static std::string levelName() {
+        std::string name(256, 0);
+        name.resize(brain_macro_name(g.brain, name.data(), name.size()));
+        for (auto& c : name) if (static_cast<unsigned char>(c) < 32 || std::string_view("\\/:*?\"<>|").contains(c)) c = '_';
+        return name.empty() ? "macro" : name;
+    }
+
+    std::string backUp() {
+        if (!g.unsaved || !brain_macro_inputs(g.brain)) return "";
+        auto name = fmt::format("{} {}.gdr", levelName(), std::time(nullptr));
+        auto path = (macros() / name).string();
+        if (!brain_save(g.brain, Text(path))) return "";
+        g.unsaved = false;
+        return name;
+    }
+
+    void keepBestTry() {
+        auto steps = brain_macro_steps(g.brain);
+        if (steps <= g.bestTry || !brain_macro_inputs(g.brain)) return;
+        auto path = (macros() / (levelName() + " best try.gdr")).string();
+        if (brain_save(g.brain, Text(path))) g.bestTry = steps;
     }
 
     void load(std::string const& name) {
         stop();
+        backUp();
         auto path = (macros() / name).string();
         bool ok = brain_load(g.brain, Text(path));
         say(ok ? "Loaded" : "Couldn't read that macro", ok ? NotificationIcon::Success : NotificationIcon::Error);

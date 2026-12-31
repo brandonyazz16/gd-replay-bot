@@ -54,6 +54,7 @@ extern "C" {
     void brain_fingers(Brain*, int32_t button, bool player2, bool down);
     bool brain_finger(Brain const*, int32_t button, bool player2);
     void brain_place_checkpoint(Brain*, uint64_t id, uint64_t seed);
+    void brain_forget_checkpoints(Brain*);
     bool brain_load_checkpoint(Brain*, uint64_t id, uint64_t* seed);
     bool brain_mismatch(Brain const*, Press*);
 
@@ -62,6 +63,7 @@ extern "C" {
     uint32_t brain_macro_seed(Brain const*);
     uint32_t brain_macro_inputs(Brain const*);
     uint32_t brain_macro_steps(Brain const*);
+    size_t brain_macro_name(Brain const*, char* out, size_t room);
     uint32_t brain_macro_level(Brain const*);
     bool brain_save(Brain const*, Text path);
     bool brain_load(Brain*, Text path);

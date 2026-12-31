@@ -9,7 +9,7 @@ pub mod macros;
 pub mod video;
 
 use clock::{Clock, ClockSettings, VideoClock};
-use macros::{Bot, Drift, Input, Macro, Mode};
+use macros::{Bot, Drift, Input, Loaded, Macro, Mode};
 use video::Video;
 
 #[derive(Default)]
@@ -132,16 +132,22 @@ pub extern "C" fn brain_place_checkpoint(b: &mut Brain, id: u64, seed: u64) {
     b.bot.place_checkpoint(id, seed);
 }
 
-/// True if the checkpoint is known; then `seed` is the random seed to put back.
+#[no_mangle]
+pub extern "C" fn brain_forget_checkpoints(b: &mut Brain) {
+    b.bot.forget_checkpoints();
+}
+
+/// True if it can go on from there; then `seed` is the random seed to put back.
+/// False leaves the macro as it is.
 #[no_mangle]
 pub extern "C" fn brain_load_checkpoint(b: &mut Brain, id: u64, seed: &mut u64) -> bool {
     b.clock.reset();
     match b.bot.load_checkpoint(id) {
-        Some(s) => {
+        Loaded::Yes { seed: s } => {
             *seed = s;
             true
         }
-        None => false,
+        Loaded::NoMacro => false,
     }
 }
 
@@ -179,6 +185,18 @@ pub extern "C" fn brain_macro_inputs(b: &Brain) -> u32 {
 #[no_mangle]
 pub extern "C" fn brain_macro_steps(b: &Brain) -> u32 {
     b.bot.data.steps
+}
+
+/// Copies the level's name to `out` and returns its length in bytes.
+#[no_mangle]
+pub unsafe extern "C" fn brain_macro_name(b: &Brain, out: *mut u8, room: usize) -> usize {
+    let name = &b.bot.data.level_name;
+    let mut len = name.len().min(room);
+    while !name.is_char_boundary(len) {
+        len -= 1; // don't cut a letter in half
+    }
+    std::ptr::copy_nonoverlapping(name.as_ptr(), out, len);
+    len
 }
 
 #[no_mangle]
