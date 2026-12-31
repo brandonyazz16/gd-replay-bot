@@ -19,6 +19,12 @@ struct Press {
     bool down;
 };
 
+// How well the last playback followed the recording.
+struct Drift {
+    uint32_t checked; // steps compared
+    uint32_t step;    // the first one that was off, or 0
+};
+
 struct ClockSettings {
     double tps, targetFps;
     bool realTime, dynamicUpr, stepper;
@@ -41,7 +47,8 @@ extern "C" {
     uint32_t brain_step(Brain const*);
     void brain_begin_step(Brain*);
     void brain_undo_step(Brain*);
-    void brain_end_step(Brain*);
+    void brain_end_step(Brain*, float x, float y);
+    Drift brain_drift(Brain const*);
     bool brain_next_press(Brain*, Press*);
     void brain_pressed(Brain*, uint32_t step, int32_t button, bool player2, bool down);
     void brain_fingers(Brain*, int32_t button, bool player2, bool down);

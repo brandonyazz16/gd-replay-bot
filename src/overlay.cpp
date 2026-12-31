@@ -47,6 +47,7 @@ class Overlay : public Popup {
     CCDrawNode* m_mark = nullptr;
     TextInput* m_name = nullptr;
     CCLabelBMFont* m_status = nullptr;
+    CCLabelBMFont* m_accuracy = nullptr;
     std::vector<std::string> m_files;
     size_t m_file = 0;
     size_t m_building = 0; // the tab being filled
@@ -141,6 +142,7 @@ class Overlay : public Popup {
     void buildRecord() {
         beginTab(0);
         m_status = text("", { LEFT, nextRow() }, GRAY);
+        m_accuracy = text("", { LEFT, nextRow() }, GRAY);
         auto y = nextRow();
         button("Record", { LEFT + 35, y }, [this] { onClose(nullptr); actions::start(Record); });
         button("Play", { LEFT + 145, y }, [this] { onClose(nullptr); actions::start(Play); });
@@ -240,6 +242,12 @@ class Overlay : public Popup {
     // ---------- doing things ----------
 
     void refresh() {
+        auto drift = brain_drift(g.brain);
+        m_accuracy->setString(
+            !drift.checked ? "Accuracy: record, then play it back to find out" :
+            !drift.step ? fmt::format("Accuracy: exact for all {} steps checked", drift.checked).c_str() :
+            fmt::format("Accuracy: first drift at step {} ({:.2f}s)", drift.step, drift.step / g.currentTps()).c_str()
+        );
         char const* modes[] { "Off", "Recording", "Playing" };
         m_status->setString(fmt::format(
             "{}, {} inputs, {:g} TPS",

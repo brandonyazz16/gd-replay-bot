@@ -5,7 +5,7 @@
 	},
 	"id": "brandonyazz16.gd-replay-bot",
 	"name": "GD Replay Bot",
-	"version": "v0.2.0",
+	"version": "v0.3.0",
 	"developer": "brandonyazz16",
 	"description": "Record, play back and render levels.",
 	"settings": {
@@ -24,7 +24,7 @@
 		"speed": {
 			"type": "float",
 			"name": "Speedhack",
-			"description": "Game speed. Doesn't change the physics.",
+			"description": "Speeds up or slows down the whole game, menus included.",
 			"default": 1,
 			"min": 0.01,
 			"max": 10
@@ -32,7 +32,7 @@
 		"audio-speed": {
 			"type": "bool",
 			"name": "Audio Speedhack",
-			"description": "The song follows the speedhack.",
+			"description": "All sound follows the speedhack.",
 			"default": true
 		},
 		"block-inputs": {
@@ -47,7 +47,7 @@
 		"lock-delta": {
 			"type": "bool",
 			"name": "Lock Delta",
-			"description": "Every physics update is exactly 1/TPS long. Always on while recording or playing.",
+			"description": "Every physics update is exactly 1/TPS long, in normal play too. Always on while recording or playing.",
 			"default": true
 		},
 		"real-time": {

@@ -9,7 +9,7 @@ pub mod macros;
 pub mod video;
 
 use clock::{Clock, ClockSettings, VideoClock};
-use macros::{Bot, Input, Macro, Mode};
+use macros::{Bot, Drift, Input, Macro, Mode};
 use video::Video;
 
 #[derive(Default)]
@@ -96,10 +96,13 @@ pub extern "C" fn brain_undo_step(b: &mut Brain) {
 }
 
 #[no_mangle]
-pub extern "C" fn brain_end_step(b: &mut Brain) {
-    if b.bot.mode == Mode::Record {
-        b.bot.data.steps = b.bot.step;
-    }
+pub extern "C" fn brain_end_step(b: &mut Brain, x: f32, y: f32) {
+    b.bot.end_step([x, y]);
+}
+
+#[no_mangle]
+pub extern "C" fn brain_drift(b: &Brain) -> Drift {
+    b.bot.drift
 }
 
 #[no_mangle]
@@ -147,6 +150,7 @@ pub extern "C" fn brain_mismatch(b: &Brain, out: &mut Press) -> bool {
 pub unsafe extern "C" fn brain_new_macro(
     b: &mut Brain, tps: f64, seed: u32, level: u32, name: Text, platformer: bool,
 ) {
+    b.bot.forget_path();
     b.bot.data =
         Macro { tps, seed, level_id: level, level_name: name.get(), platformer, ..Macro::default() };
 }
@@ -190,6 +194,7 @@ pub unsafe extern "C" fn brain_load(b: &mut Brain, path: Text) -> bool {
         return false;
     };
     b.bot.data = data;
+    b.bot.forget_path();
     true
 }
 

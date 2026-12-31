@@ -32,7 +32,7 @@ void Bot::updateAudio() {
     FMOD::ChannelGroup* everything = nullptr;
     if (!engine->m_system || engine->m_system->getMasterChannelGroup(&everything) != FMOD_OK) return;
     bool playing = PlayLayer::get() != nullptr;
-    everything->setPitch(playing && audioSpeed ? static_cast<float>(currentSpeed()) : 1.f);
+    everything->setPitch(audioSpeed ? static_cast<float>(currentSpeed()) : 1.f);
     everything->setPaused(playing && (stepper || menuOpen));
     everything->setMute(render::active());
 }
@@ -42,7 +42,7 @@ void Bot::updateAudio() {
 class $modify(CCScheduler) {
     void update(float dt) {
         g.frameTime = dt;
-        CCScheduler::update(dt);
+        CCScheduler::update(static_cast<float>(dt * g.currentSpeed()));
     }
 };
 
@@ -55,21 +55,17 @@ class $modify(GJBaseGameLayer) {
             std::erase_if(m_queuedButtons, [](PlayerButtonCommand const& c) { return c.m_isPush; });
             return;
         }
+        if (g.cheating()) g.assisted = true;
         if (g.idle()) return GJBaseGameLayer::update(dt);
         // The game skips a moment after unpausing.
         if (m_resumeTimer > 0) {
             --m_resumeTimer;
             return;
         }
-        // Without Lock Delta the game keeps its own uneven updates. Macros can't work like that.
-        if (!g.lockDelta && g.mode() == Off && !g.stepper && g.tps == 240) {
-            g.assisted = true;
-            return GJBaseGameLayer::update(dt * g.currentSpeed());
-        }
-        g.assisted = true;
-
         // Time warp triggers: slow motion makes steps shorter, fast motion runs more of them.
-        double warp = g.frameTime > 0 ? dt / g.frameTime : 1.0;
+        // What's left of dt after taking the speedhack out is the level's own time warp.
+        double normal = g.frameTime * g.currentSpeed();
+        double warp = normal > 0 ? dt / normal : 1.0;
         double tps = g.currentTps();
         ClockSettings clock { tps, g.targetFps, g.realTime, g.dynamicUpr, g.stepper };
         uint32_t steps = render::active()
@@ -90,7 +86,10 @@ class $modify(GJBaseGameLayer) {
                 brain_undo_step(g.brain);
                 break;
             }
-            if (!m_player1->m_isDead) brain_end_step(g.brain);
+            if (!m_player1->m_isDead) {
+                auto at = m_player1->getPosition();
+                brain_end_step(g.brain, at.x, at.y);
+            }
             ++ran;
         }
         g.skipVisuals = false;
@@ -210,7 +209,7 @@ class $modify(PlayLayer) {
             return;
         }
         brain_restart(g.brain);
-        g.assisted = !g.idle();
+        g.assisted = g.cheating();
         if (g.mode() != Off) GameToolbox::fast_srand(brain_macro_seed(g.brain));
     }
 
@@ -244,6 +243,15 @@ class $modify(PlayLayer) {
         if (g.assisted) m_isTestMode = true;
         PlayLayer::levelComplete();
         m_isTestMode = test;
+        if (g.mode() == Play && !render::active()) {
+            auto drift = brain_drift(g.brain);
+            if (drift.checked) {
+                Notification::create(
+                    drift.step ? fmt::format("Drifted at {:.2f}s", drift.step / g.currentTps()) : "Exact match",
+                    drift.step ? NotificationIcon::Warning : NotificationIcon::Success
+                )->show();
+            }
+        }
         if (g.mode() == Record) {
             // Stop here, or pressing retry would wipe the finished macro.
             brain_set_mode(g.brain, Off);
@@ -265,7 +273,7 @@ class $modify(PlayLayer) {
         if (auto engine = FMODAudioEngine::sharedEngine(); engine->m_system) {
             FMOD::ChannelGroup* everything = nullptr;
             if (engine->m_system->getMasterChannelGroup(&everything) == FMOD_OK) {
-                everything->setPitch(1.f);
+                everything->setPitch(g.audioSpeed ? static_cast<float>(g.currentSpeed()) : 1.f);
                 everything->setPaused(false);
             }
         }

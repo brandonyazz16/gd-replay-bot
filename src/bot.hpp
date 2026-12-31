@@ -16,6 +16,7 @@ struct Bot {
     bool stepper = false;
     bool menuOpen = false; // the overlay is open: the level stands still
     bool speedOn = true;
+    bool rendering = false;
 
     // The step being run right now.
     bool inStep = false;    // our own step is running
@@ -31,11 +32,16 @@ struct Bot {
     CheckpointObject* loaded = nullptr;
 
     Mode mode() const { return static_cast<Mode>(brain_mode(brain)); }
-    double currentSpeed() const { return speedOn ? speed : 1.0; }
+    // The speedhack covers the whole game, menus included. Videos are always normal speed.
+    double currentSpeed() const { return speedOn && !rendering ? speed : 1.0; }
     double currentTps() const { return mode() == Play ? brain_macro_tps(brain) : tps; }
-    // Nothing to do: the game runs completely untouched.
+    // Nothing to do: the game runs its own physics updates, untouched.
     bool idle() const {
-        return mode() == Off && !stepper && tps == 240 && currentSpeed() == 1;
+        return mode() == Off && !stepper && tps == 240 && !lockDelta;
+    }
+    // Is something on that makes a run not count? Lock Delta alone is still the normal game.
+    bool cheating() const {
+        return mode() != Off || stepper || tps != 240 || currentSpeed() != 1;
     }
 
     void readSettings();

@@ -58,6 +58,16 @@ fn slot(button: u8, player2: bool) -> Option<usize> {
         .then(|| button as usize - 1 + if player2 { 3 } else { 0 })
 }
 
+/// How well the last playback followed the recording.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Drift {
+    /// How many steps were compared.
+    pub checked: u32,
+    /// The first step where the player wasn't in exactly the recorded place, or 0.
+    pub step: u32,
+}
+
 pub struct Bot {
     pub mode: Mode,
     pub data: Macro,
@@ -71,6 +81,9 @@ pub struct Bot {
     fingers: Held,
     /// Practice mode: checkpoint -> the step it was placed on, and the random seed there.
     checkpoints: HashMap<u64, (u32, u64)>,
+    /// Where the player was after every recorded step. Not saved in the file.
+    path: Vec<[f32; 2]>,
+    pub drift: Drift,
 }
 
 impl Default for Bot {
@@ -83,6 +96,8 @@ impl Default for Bot {
             held: [false; 6],
             fingers: [false; 6],
             checkpoints: HashMap::new(),
+            path: Vec::new(),
+            drift: Drift::default(),
         }
     }
 }
@@ -98,7 +113,37 @@ impl Bot {
             self.data.inputs.clear();
             self.data.inputs.reserve(8192); // so nothing has to grow in the middle of a run
             self.data.steps = 0;
+            self.path.clear();
+            self.path.reserve(240 * 60 * 5);
         }
+        if self.mode != Mode::Off {
+            self.drift = Drift::default();
+        }
+    }
+
+    /// A step is over and the player ended up at `at`. Recording remembers it, playback compares.
+    pub fn end_step(&mut self, at: [f32; 2]) {
+        match self.mode {
+            Mode::Off => {}
+            Mode::Record => {
+                self.data.steps = self.step;
+                self.path.truncate((self.step as usize).saturating_sub(1));
+                self.path.push(at);
+            }
+            Mode::Play => {
+                let Some(recorded) = self.path.get((self.step as usize).wrapping_sub(1)) else { return };
+                self.drift.checked += 1;
+                if self.drift.step == 0 && *recorded != at {
+                    self.drift.step = self.step;
+                }
+            }
+        }
+    }
+
+    /// A different macro: there's no path to compare with.
+    pub fn forget_path(&mut self) {
+        self.path.clear();
+        self.drift = Drift::default();
     }
 
     /// The next input due on the current step, if there is one. Call until it returns None.
@@ -148,6 +193,7 @@ impl Bot {
         self.next = keep;
         if self.mode == Mode::Record {
             self.data.inputs.truncate(keep);
+            self.path.truncate(step as usize);
             self.held = [false; 6];
             for input in &self.data.inputs {
                 if let Some(slot) = slot(input.button, input.player2) {
@@ -259,6 +305,36 @@ mod tests {
         bot.pressed(5, 1, true, true);
         bot.pressed(6, 1, true, true); // already down: ignored
         assert_eq!(bot.data.inputs.len(), 2);
+    }
+
+    #[test]
+    fn drift_is_found_at_the_exact_step() {
+        let mut bot = recording();
+        for step in 1..=100 {
+            bot.step = step;
+            bot.end_step([step as f32, 0.0]);
+            if step == 50 {
+                bot.place_checkpoint(1, 0);
+            }
+        }
+        // Dying and redoing the second half replaces that part of the path.
+        bot.load_checkpoint(1);
+        for step in 51..=100 {
+            bot.step = step;
+            bot.end_step([step as f32, 1.0]);
+        }
+        let mut replay = |wrong: u32| {
+            bot.mode = Mode::Play;
+            bot.restart();
+            for step in 1..=100 {
+                bot.step = step;
+                let y = if step > 50 { 1.0 } else { 0.0 };
+                bot.end_step([step as f32 + if step >= wrong { 0.001 } else { 0.0 }, y]);
+            }
+            bot.drift
+        };
+        assert_eq!(replay(1000), Drift { checked: 100, step: 0 });
+        assert_eq!(replay(70), Drift { checked: 100, step: 70 });
     }
 
     #[test]
