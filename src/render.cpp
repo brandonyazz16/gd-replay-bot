@@ -77,13 +77,12 @@ namespace render {
         auto level = layer->m_level;
         std::string song = level->getAudioFileName();
         if (level->m_songID == 0) song = CCFileUtils::get()->fullPathForFilename(song.c_str(), false);
-        std::error_code error;
-        if (!std::filesystem::exists(song, error)) song.clear();
+        if (!asp::fs::exists(song)) song.clear();
 
         std::string levelName = level->m_levelName;
-        s_output = string::pathToString(
+        s_output = (
             actions::renders() / fmt::format("{} {}.mp4", safeName(levelName), std::time(nullptr))
-        );
+        ).string();
         auto ffmpeg = mod->getSettingValue<std::string>("ffmpeg");
         auto options = mod->getSettingValue<std::string>("render-options");
         VideoSettings settings {

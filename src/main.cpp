@@ -263,13 +263,13 @@ class $modify(PlayLayer) {
 // ---------- actions ----------
 
 namespace actions {
-    std::filesystem::path macros() {
+    asp::fs::Path macros() {
         auto dir = Mod::get()->getConfigDir() / "macros";
         (void)file::createDirectoryAll(dir);
         return dir;
     }
 
-    std::filesystem::path renders() {
+    asp::fs::Path renders() {
         auto dir = Mod::get()->getConfigDir() / "renders";
         (void)file::createDirectoryAll(dir);
         return dir;
@@ -299,14 +299,14 @@ namespace actions {
     }
 
     void save(std::string const& name) {
-        auto path = string::pathToString(macros() / (name + ".gdr"));
+        auto path = (macros() / (name + ".gdr")).string();
         bool ok = brain_macro_inputs(g.brain) && brain_save(g.brain, Text(path));
         say(ok ? "Saved" : "Couldn't save", ok ? NotificationIcon::Success : NotificationIcon::Error);
     }
 
     void load(std::string const& name) {
         stop();
-        auto path = string::pathToString(macros() / name);
+        auto path = (macros() / name).string();
         bool ok = brain_load(g.brain, Text(path));
         say(ok ? "Loaded" : "Couldn't read that macro", ok ? NotificationIcon::Success : NotificationIcon::Error);
     }

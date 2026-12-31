@@ -48,8 +48,8 @@ namespace actions {
     void stop();
     void save(std::string const& name);
     void load(std::string const& name);
-    std::filesystem::path macros();
-    std::filesystem::path renders();
+    asp::fs::Path macros();
+    asp::fs::Path renders();
 }
 
 namespace trajectory {

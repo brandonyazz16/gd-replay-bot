@@ -33,9 +33,12 @@ class BotMenu : public Popup {
     // Shows the next macro in the folder.
     void browse(int by) {
         m_files.clear();
-        std::error_code error;
-        for (auto const& file : std::filesystem::directory_iterator(actions::macros(), error)) {
-            auto name = string::pathToString(file.path().filename());
+        auto files = file::readDirectory(actions::macros());
+        if (!files) return;
+        for (auto const& file : files.unwrap()) {
+            auto last = file.filename();
+            if (!last) continue;
+            auto name = last->string();
             if (name.ends_with(".gdr") || name.ends_with(".gdr.json") || name.ends_with(".gdr2")) m_files.push_back(name);
         }
         if (m_files.empty()) return;
