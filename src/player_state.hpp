@@ -1,7 +1,7 @@
 #pragma once
 #include <Geode/Geode.hpp>
 
-// An exact copy of a player's physics, used by the practice fix and the trajectory.
+// An exact copy of a player's physics, kept at practice checkpoints.
 struct PlayerState {
     // One member per line of player_state.inc, with the same name and type as in the game.
 #define FIELD(name) decltype(PlayerObject::name) name;

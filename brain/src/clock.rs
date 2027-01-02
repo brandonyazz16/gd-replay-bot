@@ -27,6 +27,9 @@ pub struct Clock {
 /// Never catch up more than this many seconds at once, or a long freeze would fast-forward.
 const MOST_CATCH_UP: f64 = 0.25;
 
+/// Slower than this, the game slows down instead of the frame rate dropping further.
+const LONGEST_FRAME: f64 = 1.0 / 60.0;
+
 impl Clock {
     /// `real` is how long the last frame took. `speed` is the speedhack.
     pub fn steps(&mut self, s: &ClockSettings, real: f64, speed: f64) -> u32 {
@@ -43,7 +46,10 @@ impl Clock {
         let mut run = (self.owed + 1e-9).floor();
         if !s.real_time && s.dynamic_upr && self.step_cost > 0.0 {
             // Keep the frame rate: only as many steps as fit in one frame, but always one.
-            let fit = (frame / self.step_cost).floor().max(1.0);
+            // A frame that takes longer anyway (a 180 Hz screen with 240 as the target) has more
+            // room. Without this the game ran in slow motion on heavy levels.
+            let room = frame.max(real.min(LONGEST_FRAME));
+            let fit = (room / self.step_cost).floor().max(1.0);
             if run > fit {
                 run = fit;
                 self.owed = run; // what didn't fit is dropped, so the game slows down
@@ -136,6 +142,19 @@ mod tests {
         };
         assert_eq!(slow(true), 24);
         assert_eq!(slow(false), 2);
+    }
+
+    #[test]
+    fn a_heavy_level_at_180_hz_runs_at_full_speed() {
+        let s = ClockSettings { real_time: false, ..NORMAL };
+        let mut clock = Clock::default();
+        let mut ran = 0;
+        for _ in 0..180 {
+            let n = clock.steps(&s, 1.0 / 180.0, 1.0);
+            clock.measured(n, n as f64 * 0.0025); // each step is heavy, but it fits
+            ran += n;
+        }
+        assert!((239..=241).contains(&ran), "{ran}");
     }
 
     #[test]

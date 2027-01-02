@@ -6,10 +6,12 @@
 pub mod clock;
 pub mod gdr;
 pub mod macros;
+pub mod proof;
 pub mod video;
 
 use clock::{Clock, ClockSettings, VideoClock};
-use macros::{Bot, Drift, Input, Loaded, Macro, Mode};
+use macros::{Bot, Input, Loaded, Macro, Mode, RULES};
+use proof::{Drift, Sample};
 use video::Video;
 
 #[derive(Default)]
@@ -101,8 +103,8 @@ pub extern "C" fn brain_undo_step(b: &mut Brain) {
 }
 
 #[no_mangle]
-pub extern "C" fn brain_end_step(b: &mut Brain, x: f32, y: f32) {
-    b.bot.end_step([x, y]);
+pub extern "C" fn brain_end_step(b: &mut Brain, now: &Sample) {
+    b.bot.end_step(*now);
 }
 
 #[no_mangle]
@@ -175,7 +177,7 @@ pub unsafe extern "C" fn brain_new_macro(
 ) {
     b.bot.forget_path();
     b.bot.data =
-        Macro { tps, seed, level_id: level, level_name: name.get(), platformer, ..Macro::default() };
+        Macro { tps, seed, level_id: level, level_name: name.get(), platformer, rules: RULES, ..Macro::default() };
 }
 
 #[no_mangle]
@@ -186,6 +188,18 @@ pub extern "C" fn brain_macro_tps(b: &Brain) -> f64 {
 #[no_mangle]
 pub extern "C" fn brain_macro_seed(b: &Brain) -> u32 {
     b.bot.data.seed
+}
+
+/// 0: recorded by an older version or another bot. Luck is locked their way, or it wouldn't match.
+#[no_mangle]
+pub extern "C" fn brain_macro_rules(b: &Brain) -> u8 {
+    b.bot.data.rules
+}
+
+/// Is there a recording to compare playback with?
+#[no_mangle]
+pub extern "C" fn brain_has_proof(b: &Brain) -> bool {
+    !b.bot.path.is_empty()
 }
 
 #[no_mangle]
@@ -219,17 +233,27 @@ pub extern "C" fn brain_macro_level(b: &Brain) -> u32 {
 pub unsafe extern "C" fn brain_save(b: &Brain, path: Text) -> bool {
     // Write next to it first, so a crash can't leave half a macro behind.
     let path = path.get();
-    let half = format!("{path}.tmp");
-    std::fs::write(&half, gdr::write(&b.bot.data)).is_ok() && std::fs::rename(&half, &path).is_ok()
+    let put = |path: &str, bytes: Vec<u8>| {
+        let half = format!("{path}.tmp");
+        std::fs::write(&half, bytes).is_ok() && std::fs::rename(&half, path).is_ok()
+    };
+    if !b.bot.path.is_empty() {
+        put(&format!("{path}.proof"), proof::write(&b.bot.data, &b.bot.path));
+    }
+    put(&path, gdr::write(&b.bot.data))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn brain_load(b: &mut Brain, path: Text) -> bool {
-    let Some(data) = std::fs::read(path.get()).ok().and_then(|bytes| gdr::read(&bytes)) else {
+    let path = path.get();
+    let Some(data) = std::fs::read(&path).ok().and_then(|bytes| gdr::read(&bytes)) else {
         return false;
     };
     b.bot.data = data;
     b.bot.forget_path();
+    if let Some(proof) = std::fs::read(format!("{path}.proof")).ok().and_then(|p| proof::read(&b.bot.data, &p)) {
+        b.bot.path = proof;
+    }
     true
 }
 

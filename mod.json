@@ -5,7 +5,7 @@
 	},
 	"id": "brandonyazz16.gd-replay-bot",
 	"name": "GD Replay Bot",
-	"version": "v0.7.0",
+	"version": "v1.0.0-alpha.1",
 	"developer": "brandonyazz16",
 	"description": "Record, play back and render levels.",
 	"incompatibilities": {
@@ -15,7 +15,12 @@
 		"chagh.tcbot": "*",
 		"kepe.ybot": "*",
 		"astralteam.astral": "*",
-		"syzzi.click_between_frames": "*"
+		"syzzi.click_between_frames": "*",
+		"nigelx1.guccibot": "*",
+		"baleszka.xenon": "*",
+		"skiro1.skk-bot": "*",
+		"toastexgd.toastyreplay": "*",
+		"toastexgd.toastyreplay-lite": "*"
 	},
 	"settings": {
 		"title-playback": {
@@ -25,9 +30,9 @@
 		"tps": {
 			"type": "float",
 			"name": "TPS",
-			"description": "Physics steps per second. A macro always plays at the TPS it was recorded at.",
+			"description": "Physics steps per second, used while the bot is on. A macro always plays at the TPS it was recorded at.",
 			"default": 240,
-			"min": 240,
+			"min": 20,
 			"max": 10000
 		},
 		"speed": {
@@ -47,12 +52,6 @@
 		"block-inputs": {
 			"type": "bool",
 			"name": "Block Inputs During Playback",
-			"default": true
-		},
-		"practice-fix": {
-			"type": "bool",
-			"name": "Practice Fix",
-			"description": "Respawns with exactly the physics you had at the checkpoint.",
 			"default": true
 		},
 		"title-fps": {
@@ -76,17 +75,11 @@
 			"type": "title",
 			"name": "Updater"
 		},
-		"lock-delta": {
-			"type": "bool",
-			"name": "Lock Delta",
-			"description": "Every physics update is exactly 1/TPS long, in normal play too. Always on while recording or playing.",
-			"default": true
-		},
-		"real-time": {
+		"catch-up": {
 			"type": "bool",
 			"name": "Real Time",
 			"description": "On: catches up after a lag spike. Off: the game slows down instead.",
-			"default": false
+			"default": true
 		},
 		"dynamic-upr": {
 			"type": "bool",
@@ -105,20 +98,6 @@
 			"type": "title",
 			"name": "Assist"
 		},
-		"trajectory": {
-			"type": "bool",
-			"name": "Trajectory",
-			"description": "Shows where you go if you hold (green) or let go (red). Goes through orbs, pads and portals.",
-			"default": false
-		},
-		"trajectory-steps": {
-			"type": "int",
-			"name": "Trajectory Length",
-			"description": "In physics steps.",
-			"default": 240,
-			"min": 10,
-			"max": 2000
-		},
 		"hitboxes": {
 			"type": "bool",
 			"name": "Hitboxes",
@@ -135,56 +114,6 @@
 			"default": 240,
 			"min": 1,
 			"max": 5000
-		},
-		"title-render": {
-			"type": "title",
-			"name": "Render"
-		},
-		"ffmpeg": {
-			"type": "string",
-			"name": "ffmpeg",
-			"description": "Path to ffmpeg.exe. Leave it as is if ffmpeg is on your PATH.",
-			"default": "ffmpeg"
-		},
-		"render-height": {
-			"type": "int",
-			"name": "Height",
-			"description": "The width follows your window's shape.",
-			"default": 1080,
-			"min": 144,
-			"max": 4320
-		},
-		"render-fps": {
-			"type": "int",
-			"name": "Video FPS",
-			"default": 60,
-			"min": 1,
-			"max": 480
-		},
-		"render-codec": {
-			"type": "string",
-			"name": "Codec",
-			"description": "All of them use the graphics card (NVENC). AV1 needs an RTX 40 card or newer.",
-			"default": "H.264",
-			"one-of": [
-				"H.264",
-				"HEVC",
-				"AV1"
-			]
-		},
-		"render-quality": {
-			"type": "int",
-			"name": "Quality",
-			"description": "Lower looks better and makes bigger files.",
-			"default": 20,
-			"min": 1,
-			"max": 51
-		},
-		"render-extra": {
-			"type": "string",
-			"name": "Extra Options",
-			"description": "Added to the end of ffmpeg's video options.",
-			"default": ""
 		},
 		"title-keys": {
 			"type": "title",
@@ -212,12 +141,6 @@
 		"key-speed": {
 			"type": "keybind",
 			"name": "Toggle Speedhack",
-			"default": [],
-			"category": "gameplay"
-		},
-		"key-trajectory": {
-			"type": "keybind",
-			"name": "Toggle Trajectory",
 			"default": [],
 			"category": "gameplay"
 		},

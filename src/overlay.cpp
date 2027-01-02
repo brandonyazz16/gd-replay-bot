@@ -14,7 +14,7 @@ namespace {
     constexpr float WIDTH = 430, HEIGHT = 270, SIDE = 105;
     constexpr float LEFT = SIDE + 16, RIGHT = WIDTH - 16, ROW = 26;
     constexpr ccColor3B GRAY { 140, 140, 140 };
-    constexpr std::array TABS { "Record", "Assist", "Updater", "Render", "Keybinds" };
+    constexpr std::array TABS { "Record", "Assist", "Updater", "Keybinds" };
 
     // An on/off switch.
     class Switch : public CCNode {
@@ -170,9 +170,8 @@ class Overlay : public Popup {
             refresh();
         });
         button("Folder", { LEFT + 245, y }, [] { file::openFolder(Mod::get()->getConfigDir()); });
-        nextRow();
         toggle("Block Inputs During Playback", "block-inputs");
-        toggle("Practice Fix", "practice-fix");
+        button("Copy Report", { (LEFT + RIGHT) / 2, nextRow() }, [] { actions::copyReport(); });
     }
 
     void buildAssist() {
@@ -181,8 +180,6 @@ class Overlay : public Popup {
         number<double>("Speed", "speed", .01, 10);
         toggle("Audio Speedhack", "audio-speed");
         toggle("Frame Stepper", g.stepper, [](bool on) { g.stepper = on && PlayLayer::get(); g.updateAudio(); });
-        toggle("Trajectory", "trajectory");
-        number<int64_t>("Trajectory Length", "trajectory-steps", 10, 2000);
         toggle("Hitboxes", "hitboxes");
         toggle("Hitbox Trail", "hitbox-trail");
         number<int64_t>("Hitbox Trail Length", "hitbox-trail-length", 1, 5000);
@@ -192,40 +189,15 @@ class Overlay : public Popup {
         beginTab(2);
         toggle("FPS Bypass", "fps-bypass");
         number<double>("FPS", "fps", 1, 10000);
-        number<double>("TPS", "tps", 240, 10000);
-        toggle("Lock Delta", "lock-delta");
-        toggle("Real Time", "real-time");
+        number<double>("TPS", "tps", steps::anyTps() ? 20 : 240, 10000);
+        toggle("Real Time", "catch-up");
         toggle("Dynamic UPR", "dynamic-upr");
         number<int64_t>("Target FPS", "target-fps", 1, 10000);
     }
 
-    void buildRender() {
-        beginTab(3);
-        auto y = nextRow();
-        text("Codec (NVENC)", { LEFT, y });
-        auto label = CCLabelBMFont::create(Mod::get()->getSettingValue<std::string>("render-codec").c_str(), "bigFont.fnt");
-        label->setScale(.38f);
-        add(CCMenuItemExt::createSpriteExtra(label, [label](CCMenuItemSpriteExtra* item) {
-            auto now = Mod::get()->getSettingValue<std::string>("render-codec");
-            std::string next = now == "H.264" ? "HEVC" : now == "HEVC" ? "AV1" : "H.264";
-            Mod::get()->setSettingValue<std::string>("render-codec", next);
-            label->setString(next.c_str());
-            item->updateSprite();
-        }), { RIGHT - 30, y }, m_buttonMenu);
-        number<int64_t>("Quality (lower is better)", "render-quality", 1, 51);
-        number<int64_t>("Height", "render-height", 144, 4320);
-        number<int64_t>("Video FPS", "render-fps", 1, 480);
-        words("ffmpeg", "ffmpeg");
-        words("Extra Options", "render-extra");
-        nextRow();
-        y = nextRow();
-        button("Render", { LEFT + 40, y }, [this] { onClose(nullptr); render::start(); });
-        button("Folder", { LEFT + 245, y }, [] { file::openFolder(actions::renders()); });
-    }
-
     void buildKeybinds() {
-        beginTab(4);
-        for (auto key : { "key-overlay", "key-stepper", "key-step", "key-speed", "key-trajectory", "key-hitboxes" }) {
+        beginTab(3);
+        for (auto key : { "key-overlay", "key-stepper", "key-step", "key-speed", "key-hitboxes" }) {
             auto setting = std::static_pointer_cast<KeybindSettingV3>(Mod::get()->getSetting(key));
             if (!setting) continue;
             std::string binds;
@@ -247,14 +219,14 @@ class Overlay : public Popup {
     void refresh() {
         auto drift = brain_drift(g.brain);
         m_accuracy->setString(
-            !drift.checked ? "Accuracy: record, then play it back to find out" :
-            !drift.step ? fmt::format("Accuracy: exact for all {} steps checked", drift.checked).c_str() :
-            fmt::format("Accuracy: first drift at step {} ({:.2f}s)", drift.step, drift.step / g.currentTps()).c_str()
+            !drift.checked ? (brain_has_proof(g.brain) ? "Accuracy: press Play to check it" : "Accuracy: nothing recorded to compare with") :
+            !drift.step ? fmt::format("Accuracy: exact for all {} steps", drift.checked).c_str() :
+            fmt::format("Accuracy: went wrong at step {}", drift.step).c_str()
         );
         char const* modes[] { "Off", "Recording", "Playing" };
         m_status->setString(fmt::format(
             "{}, {} inputs, {:g} TPS",
-            render::active() ? "Rendering" : modes[g.mode()], brain_macro_inputs(g.brain), g.currentTps()
+            modes[g.mode()], brain_macro_inputs(g.brain), g.currentTps()
         ).c_str());
     }
 
@@ -321,7 +293,6 @@ class Overlay : public Popup {
         buildRecord();
         buildAssist();
         buildUpdater();
-        buildRender();
         buildKeybinds();
         refresh();
         show(s_lastTab);

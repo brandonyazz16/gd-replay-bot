@@ -2,6 +2,7 @@
 //!
 //! Time is counted in physics steps, never in frames, so the frame rate can't matter.
 
+use crate::proof::{Drift, Path, Sample};
 use std::collections::HashMap;
 
 /// One button change. 8 bytes.
@@ -24,8 +25,14 @@ pub struct Macro {
     /// How long the attempt lasted, in steps.
     pub steps: u32,
     pub platformer: bool,
+    /// How luck was locked while recording. 0: only one random number, as in 0.7 and other bots.
+    /// 1: everything, again on every step.
+    pub rules: u8,
     pub inputs: Vec<Input>,
 }
+
+/// What new recordings use.
+pub const RULES: u8 = 1;
 
 impl Default for Macro {
     fn default() -> Self {
@@ -36,6 +43,7 @@ impl Default for Macro {
             level_name: String::new(),
             steps: 0,
             platformer: false,
+            rules: 0,
             inputs: Vec::new(),
         }
     }
@@ -58,16 +66,6 @@ fn slot(button: u8, player2: bool) -> Option<usize> {
         .then(|| button as usize - 1 + if player2 { 3 } else { 0 })
 }
 
-/// How well the last playback followed the recording.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct Drift {
-    /// How many steps were compared.
-    pub checked: u32,
-    /// The first step where the player wasn't in exactly the recorded place, or 0.
-    pub step: u32,
-}
-
 /// Which buttons are still down once all of these have been played.
 fn held_after(inputs: &[Input]) -> Held {
     let mut held = [false; 6];
@@ -85,7 +83,7 @@ struct Checkpoint {
     seed: u64,
     /// The whole macro up to here, kept as a copy so nothing that happens later can lose it.
     /// None if no macro was running.
-    macro_so_far: Option<(Vec<Input>, Vec<[f32; 2]>)>,
+    macro_so_far: Option<(Vec<Input>, Path)>,
 }
 
 /// What loading a checkpoint came to.
@@ -109,8 +107,8 @@ pub struct Bot {
     /// What the player is really holding on the keyboard or mouse.
     fingers: Held,
     checkpoints: HashMap<u64, Checkpoint>,
-    /// Where the player was after every recorded step. Not saved in the file.
-    path: Vec<[f32; 2]>,
+    /// How both players were after every recorded step.
+    pub path: Path,
     pub drift: Drift,
 }
 
@@ -124,7 +122,7 @@ impl Default for Bot {
             held: [false; 6],
             fingers: [false; 6],
             checkpoints: HashMap::new(),
-            path: Vec::new(),
+            path: Path::default(),
             drift: Drift::default(),
         }
     }
@@ -140,36 +138,32 @@ impl Bot {
             self.data.inputs.clear();
             self.data.inputs.reserve(8192); // so nothing has to grow in the middle of a run
             self.data.steps = 0;
-            self.path.clear();
-            self.path.reserve(240 * 60 * 5);
+            self.path = Path::default();
         }
         if self.mode != Mode::Off {
             self.drift = Drift::default();
         }
     }
 
-    /// A step is over and the player ended up at `at`. Recording remembers it, playback compares.
-    pub fn end_step(&mut self, at: [f32; 2]) {
+    /// A step is over and this is how the players ended up. Recording remembers, playback compares.
+    pub fn end_step(&mut self, now: Sample) {
         match self.mode {
             Mode::Off => {}
             Mode::Record => {
                 self.data.steps = self.step;
-                self.path.truncate((self.step as usize).saturating_sub(1));
-                self.path.push(at);
+                self.path.truncate(self.step as usize - 1);
+                self.path.push(now);
             }
             Mode::Play => {
-                let Some(recorded) = self.path.get((self.step as usize).wrapping_sub(1)) else { return };
-                self.drift.checked += 1;
-                if self.drift.step == 0 && *recorded != at {
-                    self.drift.step = self.step;
-                }
+                let Some(recorded) = self.path.get(self.step as usize - 1) else { return };
+                self.drift.compare(self.step, recorded, &now);
             }
         }
     }
 
     /// A different macro: there's no path to compare with.
     pub fn forget_path(&mut self) {
-        self.path.clear();
+        self.path = Path::default();
         self.drift = Drift::default();
     }
 
@@ -226,8 +220,9 @@ impl Bot {
     pub fn place_checkpoint(&mut self, id: u64, seed: u64) {
         let macro_so_far = (self.mode != Mode::Off).then(|| {
             let inputs = self.data.inputs.partition_point(|i| i.step <= self.step);
-            let path = self.path.len().min(self.step as usize);
-            (self.data.inputs[..inputs].to_vec(), self.path[..path].to_vec())
+            let mut path = self.path.clone();
+            path.truncate(self.step as usize);
+            (self.data.inputs[..inputs].to_vec(), path)
         });
         self.checkpoints.insert(id, Checkpoint { step: self.step, seed, macro_so_far });
     }
@@ -441,34 +436,43 @@ mod tests {
         assert_eq!(bot.data.inputs.len(), 2);
     }
 
+    fn at(x: f32, y: f32) -> Sample {
+        let mut s = Sample::default();
+        s.players[0].x = x;
+        s.players[0].y = y;
+        s
+    }
+
     #[test]
     fn drift_is_found_at_the_exact_step() {
         let mut bot = recording();
-        for step in 1..=100 {
+        for step in 1..=1000 {
             bot.step = step;
-            bot.end_step([step as f32, 0.0]);
-            if step == 50 {
+            bot.end_step(at(step as f32, 0.0));
+            if step == 500 {
                 bot.place_checkpoint(1, 0);
             }
         }
         // Dying and redoing the second half replaces that part of the path.
         bot.load_checkpoint(1);
-        for step in 51..=100 {
+        for step in 501..=1000 {
             bot.step = step;
-            bot.end_step([step as f32, 1.0]);
+            bot.end_step(at(step as f32, 1.0));
         }
         let mut replay = |wrong: u32| {
             bot.mode = Mode::Play;
             bot.restart();
-            for step in 1..=100 {
+            for step in 1..=1000 {
                 bot.step = step;
-                let y = if step > 50 { 1.0 } else { 0.0 };
-                bot.end_step([step as f32 + if step >= wrong { 0.001 } else { 0.0 }, y]);
+                let y = if step > 500 { 1.0 } else { 0.0 };
+                bot.end_step(at(step as f32 + if step >= wrong { 0.5 } else { 0.0 }, y));
             }
             bot.drift
         };
-        assert_eq!(replay(1000), Drift { checked: 100, step: 0 });
-        assert_eq!(replay(70), Drift { checked: 100, step: 70 });
+        let fine = replay(5000);
+        assert_eq!((fine.checked, fine.step), (1000, 0));
+        let bad = replay(700);
+        assert_eq!((bad.step, bad.what, bad.was, bad.now), (700, 0, 700.0, 700.5));
     }
 
     #[test]

@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 // ---------- version 2 ----------
 
+const OURS: &[u8] = b"RBOT";
+
 fn put(out: &mut Vec<u8>, mut n: u64) {
     while n > 0x7f {
         out.push(n as u8 | 0x80);
@@ -39,7 +41,10 @@ pub fn write(m: &Macro) -> Vec<u8> {
     put(&mut out, 1);
     put(&mut out, m.level_id as u64);
     put_text(&mut out, &m.level_name);
-    put(&mut out, 0); // no extra data
+    // Our own note. Other bots skip it.
+    put(&mut out, OURS.len() as u64 + 1);
+    out.extend_from_slice(OURS);
+    out.push(m.rules);
     put(&mut out, 0); // no deaths
 
     put(&mut out, m.inputs.len() as u64);
@@ -109,7 +114,9 @@ fn read_v2(bytes: &[u8]) -> Option<Macro> {
     m.level_id = r.num()? as u32;
     m.level_name = r.text()?;
     let extra = r.num()? as usize;
-    r.take(extra)?;
+    if let Some([rules]) = r.take(extra)?.strip_prefix(OURS) {
+        m.rules = *rules;
+    }
     for _ in 0..r.num()? {
         r.num()?; // deaths
     }
@@ -372,6 +379,7 @@ mod tests {
             level_name: "Bloodbath é".into(),
             steps: 48000,
             platformer,
+            rules: 1,
             inputs: vec![
                 i(5, 1, false, true),
                 i(5, 1, true, true),

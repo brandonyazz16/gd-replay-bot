@@ -2,52 +2,43 @@
 #include "brain.hpp"
 #include <Geode/Geode.hpp>
 
-// Everything the hooks share. Main thread only.
+// Everything the files share. Main thread only.
+//
+// The one rule: when the bot isn't doing anything, the game runs exactly as if it wasn't installed.
+
 struct Bot {
     Brain* brain = brain_new();
 
     // Settings, copied here so nothing has to be looked up during a run.
-    double tps = 240, speed = 1, targetFps = 240;
-    bool audioSpeed = true, blockInputs = true, practiceFix = true;
-    bool fpsBypass = false;
-    double fps = 360;
-    bool lockDelta = true, realTime = false, dynamicUpr = true;
-    bool trajectory = false, hitboxes = false, hitboxTrail = false;
-    int trajectorySteps = 240, trailLength = 240;
+    double tps = 240, speed = 1, targetFps = 240, fps = 360;
+    bool audioSpeed = true, blockInputs = true, fpsBypass = false;
+    bool catchUp = true, dynamicUpr = true;
+    bool hitboxes = false, hitboxTrail = false;
+    int trailLength = 240;
 
     bool stepper = false;
-    bool menuOpen = false; // the overlay is open: the level stands still
     bool speedOn = true;
-    bool rendering = false;
+    bool menuOpen = false;  // the overlay is open: the level stands still
 
     // The step being run right now.
-    bool inStep = false;    // our own step is running
-    bool stepRan = false;   // the game really processed it
-    bool pressing = false;  // the macro is pressing a button
-    bool skipVisuals = false;
+    bool inStep = false;      // our own step is running
+    bool stepRan = false;     // the game really processed it
+    bool pressing = false;    // the bot is pressing the button, not the player
+    bool skipVisuals = false; // not the last step of this frame
     double stepDelta = 0;
-    double frameTime = 0;   // how long the last frame took, untouched by any speed
+    double frameTime = 0;     // how long the last frame took, untouched by any speed
 
-    bool unsaved = false;   // there are recorded clicks that aren't in a file yet
-    uint32_t bestTry = 0;   // the longest attempt kept so far, in steps
-
-    // This attempt used something that makes it not count.
-    bool assisted = false;
-
-    CheckpointObject* loaded = nullptr;
+    bool unsaved = false;     // there are recorded clicks that aren't in a file yet
+    uint32_t bestTry = 0;     // the longest attempt kept so far, in steps
+    bool assisted = false;    // this attempt used something that makes it not count
 
     Mode mode() const { return static_cast<Mode>(brain_mode(brain)); }
-    // The speedhack covers the whole game, menus included. Videos are always normal speed.
-    double currentSpeed() const { return speedOn && !rendering ? speed : 1.0; }
-    double currentTps() const { return mode() != Off ? brain_macro_tps(brain) : tps; }
-    // Nothing to do: the game runs its own physics updates, untouched.
-    bool idle() const {
-        return mode() == Off && !stepper && tps == 240 && !lockDelta;
-    }
-    // Is something on that makes a run not count? Lock Delta alone is still the normal game.
-    bool cheating() const {
-        return mode() != Off || stepper || tps != 240 || currentSpeed() != 1;
-    }
+    bool busy() const { return mode() != Off; }
+    double currentSpeed() const { return speedOn ? speed : 1.0; }
+    double currentTps() const { return busy() ? brain_macro_tps(brain) : tps; }
+    // Does the bot run the physics right now? If not, the game does, untouched.
+    bool driving() const { return busy() || stepper || tps != 240; }
+    bool cheating() const { return driving() || currentSpeed() != 1; }
 
     void readSettings();
     void updateAudio();
@@ -55,6 +46,27 @@ struct Bot {
 };
 
 extern Bot g;
+
+// The physics steps (steps.cpp).
+namespace steps {
+    void release();        // give the game its own physics back
+    bool anyTps();         // can it run at less than 240?
+}
+
+// Everything random in a level (luck.cpp).
+namespace luck {
+    void startAttempt(PlayLayer* layer);
+    void startStep(uint32_t step);
+}
+
+// What a practice checkpoint has to bring back (respawn.cpp).
+namespace respawn {
+    void keep(PlayLayer* layer, CheckpointObject* checkpoint);
+    void bringBack(PlayLayer* layer, CheckpointObject* checkpoint);
+    void broke(GameObject* object);
+    void startOver();
+    void forget();
+}
 
 namespace actions {
     void start(Mode mode);
@@ -64,29 +76,11 @@ namespace actions {
     void load(std::string const& name);
     std::string backUp();   // saves unsaved clicks under a new name, and returns it
     void keepBestTry();     // before a restart clears them
+    void report(PlayLayer* layer, bool finished); // how a playback went
+    std::string verdict();
+    void copyReport();
+    void say(std::string const& text, geode::NotificationIcon icon, float time = 2.f);
     asp::fs::Path macros();
-    asp::fs::Path renders();
-}
-
-namespace trajectory {
-    bool running();         // the pretend player is moving right now
-    void draw(PlayLayer* layer);
-    void clear();           // the level is closing
-    void hideLine();
-    void stopHere();        // the pretend player died
-    bool touch(GJBaseGameLayer* layer, PlayerObject* player, EffectGameObject* object);
-    void teleport(GJBaseGameLayer* layer, TeleportPortalObject* from, PlayerObject* player);
-    void used(GameObject* object);
-    bool isPretend(PlayerObject* player);
-    void sawDeltas(float move, float collide);
-}
-
-namespace render {
-    bool active();
-    void start();
-    void finish();
-    void frame(PlayLayer* layer);
-    int fps();
 }
 
 void toggleOverlay();
